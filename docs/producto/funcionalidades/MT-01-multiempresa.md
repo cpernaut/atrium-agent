@@ -1,6 +1,6 @@
 # MT-01 · Multiempresa: empresas, administradores e invitaciones
 
-**Estado:** Borrador (historias para revisar; decisiones D1 a D12 pendientes)
+**Estado:** Lista (decisiones de Carolina del 6/12/2026)
 **Prioridad:** Alta (requisito para vender Atrium Studio como SaaS)
 **Depende de:** todo lo existente (F-01 a F-06): cambia quién ve cada dato · Issue: #58
 
@@ -15,7 +15,7 @@ plataforma.
 
 | Rol | Quién | Qué puede hacer |
 |---|---|---|
-| **Super administrador** | Carolina (la plataforma) | Dar de alta, editar y suspender empresas; fijar el cupo de usuarios de cada una; invitar al administrador de cada empresa. No ve las obras ni la plata de las empresas (D2) |
+| **Super administrador** | Carolina (la plataforma) | Dar de alta, editar y suspender empresas; fijar el cupo de usuarios de cada una; invitar al administrador de cada empresa. Por ahora ve los datos de todas las empresas, en modo lectura (D2) |
 | **Administrador de empresa** | Uno o más por empresa | Todo lo que hace un usuario, más: invitar usuarios, reenviar o cancelar invitaciones, desactivar y reactivar usuarios, ver el panel de usuarios |
 | **Usuario** | La gente de la empresa | Usar la app con los datos de **su** empresa: obras, bitácora, presupuesto, gastos, proveedores, rubros, agente |
 
@@ -65,13 +65,13 @@ Como **administrador de una empresa**, quiero invitar por mail a la gente de mi
 equipo, para que usen la app con los datos de la empresa.
 
 - «+ Invitar usuario»: mail (obligatorio) y rol (Usuario o Administrador).
-- Solo se puede invitar si hay lugar en el cupo: activos + invitaciones
-  pendientes < cupo (D4). Si no hay, el botón dice por qué («Usaste 5 de 5
-  lugares; pedí más al super administrador»).
+- Solo se puede invitar si hay lugar en el cupo: usuarios activos < cupo (D4;
+  las invitaciones pendientes no ocupan lugar). Si no hay, el botón dice por qué
+  («Usaste 5 de 5 lugares; pedí más al super administrador»).
 - No se puede invitar un mail que ya es usuario de otra empresa (D1) ni repetir
   una invitación pendiente.
 - La invitación vence a los 7 días (D8); se puede **reenviar** (renueva el
-  vencimiento) o **cancelar** (libera el lugar).
+  vencimiento) o **cancelar**.
 
 ### MT-H5 · Aceptar una invitación (usuario invitado)
 Como **persona invitada**, quiero abrir el link del mail, elegir mi contraseña y
@@ -81,8 +81,10 @@ entrar directo a la app de mi empresa.
 - Al guardar, la invitación pasa a **aceptada** y el usuario queda **activo**.
 - Si el link venció o la invitación se canceló, se ve un mensaje claro («Esta
   invitación venció; pedile al administrador que te la reenvíe»).
-- Si mientras tanto se llenó el cupo, la invitación igual se puede aceptar: el
-  lugar ya estaba reservado al invitar (D4).
+- Como las invitaciones no reservan lugar (D4), al aceptar se vuelve a
+  controlar el cupo: si mientras tanto se llenó, no se activa y se explica
+  («Tu empresa llegó a su cupo de usuarios; avisale al administrador»). La
+  invitación queda pendiente y se activa cuando haya lugar.
 
 ### MT-H6 · Panel de usuarios (administrador)
 Como **administrador**, quiero un panel con la gente de mi empresa, para saber
@@ -113,6 +115,8 @@ Como **usuario**, quiero ver el nombre de mi empresa en la app y no poder entrar
 si estoy desactivado o mi empresa está suspendida.
 
 - El nombre de la empresa se ve arriba del menú.
+- El super administrador tiene además un selector «Ver empresa» para mirar los
+  datos de cualquier empresa en modo lectura (D2); por defecto ve la suya.
 - Al entrar, si el usuario está desactivado o la empresa suspendida, se explica
   y no se muestra nada de la empresa.
 - «Olvidé mi contraseña» manda un mail para elegir una nueva (reusa la pantalla
@@ -124,7 +128,7 @@ si estoy desactivado o mi empresa está suspendida.
 |---|---|---|
 | `empresas` | Nombre, cupo de usuarios, suspendida | Solo el super administrador crea y edita; cada usuario lee la suya |
 | `miembros` | Usuario ↔ empresa, rol (`admin`/`usuario`), estado (`activo`/`desactivado`), último ingreso | Un usuario en una sola empresa (D1); el administrador edita rol y estado en la suya |
-| `invitaciones` | Mail, empresa, rol, estado (`pendiente`/`aceptada`/`cancelada`/`vencida`), vence, quién invitó | El cupo se controla en la base (activos + pendientes ≤ cupo) |
+| `invitaciones` | Mail, empresa, rol, estado (`pendiente`/`aceptada`/`cancelada`/`vencida`), vence, quién invitó | El cupo se controla en la base (usuarios activos ≤ cupo, al invitar y al activar) |
 | `super_admins` | Quién es super administrador | Solo se carga por SQL; la app nunca la escribe |
 | `obras`, `rubros`, `proveedores` | + `empresa_id` | RLS: solo filas de `mi_empresa()`; `empresa_id` lo pone la base, no la app |
 
@@ -148,10 +152,10 @@ si estoy desactivado o mi empresa está suspendida.
   lista con «0 de 3».
 - **MT-CA-5** — El super administrador invita al administrador; le llega un mail,
   elige su contraseña, entra y ve su empresa vacía (con los 18 rubros).
-- **MT-CA-6** — Con cupo 3 y 2 activos + 1 pendiente, el administrador no puede
-  invitar a nadie más, y la pantalla dice por qué.
-- **MT-CA-7** — Cancelar una invitación pendiente libera el lugar; desactivar un
-  usuario también.
+- **MT-CA-6** — Con cupo 3 y 3 usuarios activos, el administrador no puede invitar
+  a nadie más, y la pantalla dice por qué. Con 2 activos y 1 pendiente, sí puede.
+- **MT-CA-7** — Desactivar un usuario libera su lugar. Si al aceptar una
+  invitación el cupo ya está lleno, no se activa y se explica por qué.
 - **MT-CA-8** — Un link vencido o cancelado muestra un mensaje claro y no crea
   el usuario.
 - **MT-CA-9** — Un usuario desactivado, o de una empresa suspendida, no puede
@@ -160,8 +164,8 @@ si estoy desactivado o mi empresa está suspendida.
   administrador activo.
 - **MT-CA-11** — Un usuario (no administrador) no ve el panel de usuarios ni puede
   invitar, tampoco salteando la app.
-- **MT-CA-12** — El super administrador no ve obras, plata ni proveedores de
-  ninguna empresa (D2).
+- **MT-CA-12** — El super administrador ve los datos de todas las empresas en modo
+  lectura (D2), y no puede modificarlos salvo en su propia empresa.
 - **MT-CA-13** — Bajar el cupo por debajo de los activos no desactiva a nadie,
   pero impide invitar o reactivar.
 - **LIVE** — sin login no se ve nada; ningún usuario puede hacerse administrador
@@ -170,8 +174,9 @@ si estoy desactivado o mi empresa está suspendida.
 ## Cómo lo dividiría (un PR por parte)
 
 1. **MT-1a · Empresas y aislamiento** (MT-H1, MT-H7 sin «olvidé contraseña»):
-   tablas, `empresa_id`, RLS por empresa, migración a Atrium Studio. Es la parte
-   de más riesgo: se prueba sola primero.
+   tablas, `empresa_id`, RLS por empresa, migración a Atrium Studio, y lectura
+   de todas las empresas para el super administrador. Es la parte de más riesgo:
+   se prueba sola primero.
 2. **MT-1b · Invitaciones y contraseña** (MT-H3, MT-H4, MT-H5, «olvidé mi
    contraseña»): Edge Function, mails, pantalla «Elegí tu contraseña».
 3. **MT-1c · Panel de usuarios** (MT-H6).
@@ -181,15 +186,15 @@ si estoy desactivado o mi empresa está suspendida.
 
 | # | Pregunta | Recomendación | Decisión |
 |---|---|---|---|
-| D1 | ¿Un usuario puede pertenecer a más de una empresa? | No, a una sola (más simple y seguro). Si hiciera falta, se agrega un selector de empresa más adelante | ⏳ |
-| D2 | ¿El super administrador ve los datos de las empresas? | No: solo gestiona empresas y cupos. Para dar soporte, el administrador de la empresa lo invita como usuario | ⏳ |
-| D3 | ¿Carolina es a la vez super administradora y usuaria de Atrium Studio? | Sí: super administradora de la plataforma y administradora de su empresa | ⏳ |
-| D4 | ¿Qué cuenta para el cupo? | Usuarios activos + invitaciones pendientes, administradores incluidos | ⏳ |
-| D5 | ¿Más de un administrador por empresa, y el admin puede nombrar a otros? | Sí a ambas | ⏳ |
-| D6 | ¿Los proveedores y rubros son de cada empresa? | Sí, cada empresa tiene los suyos (los de Atrium quedan en Atrium) | ⏳ |
-| D7 | ¿Qué pasa si se baja el cupo por debajo de los activos? | No se desactiva a nadie; no se puede invitar ni reactivar hasta estar por debajo | ⏳ |
-| D8 | ¿Cuánto dura una invitación? | 7 días, con «Reenviar» | ⏳ |
-| D9 | ¿Con qué se mandan los mails? | Resend (gratis hasta 3.000 mails por mes y 100 por día), desde un mail del dominio atriumstudio.com.ar | ⏳ |
-| D10 | ¿Rol de solo lectura (clientes, inversores)? | Más adelante (#29); ahora solo Usuario y Administrador | ⏳ |
-| D11 | ¿El administrador ve qué hizo cada usuario (actividad)? | Por ahora solo último ingreso; un registro de actividad más adelante | ⏳ |
-| D12 | ¿Las empresas se dan de alta solas (registro abierto con prueba gratis)? | No por ahora: solo el super administrador. El autoregistro va con el cobro de suscripciones | ⏳ |
+| D1 | ¿Un usuario puede pertenecer a más de una empresa? | No, a una sola (más simple y seguro). Si hiciera falta, se agrega un selector de empresa más adelante | ✅ No, a una sola (6/12/2026) |
+| D2 | ¿El super administrador ve los datos de las empresas? | No: solo gestiona empresas y cupos. Para dar soporte, el administrador de la empresa lo invita como usuario | ✅ Por ahora el super administrador ve los datos de todas las empresas (6/12/2026); en modo lectura |
+| D3 | ¿Carolina es a la vez super administradora y usuaria de Atrium Studio? | Sí: super administradora de la plataforma y administradora de su empresa | ✅ Sí (6/12/2026) |
+| D4 | ¿Qué cuenta para el cupo? | Usuarios activos + invitaciones pendientes, administradores incluidos | ✅ Solo los usuarios activos, administradores incluidos; las invitaciones pendientes no ocupan lugar (6/12/2026) |
+| D5 | ¿Más de un administrador por empresa, y el admin puede nombrar a otros? | Sí a ambas | ✅ Sí a ambas (6/12/2026) |
+| D6 | ¿Los proveedores y rubros son de cada empresa? | Sí, cada empresa tiene los suyos (los de Atrium quedan en Atrium) | ✅ Sí, por ahora; una base compartida además de la propia queda como mejora #59 (6/12/2026) |
+| D7 | ¿Qué pasa si se baja el cupo por debajo de los activos? | No se desactiva a nadie; no se puede invitar ni reactivar hasta estar por debajo | ✅ Así (6/12/2026) |
+| D8 | ¿Cuánto dura una invitación? | 7 días, con «Reenviar» | ✅ 7 días (6/12/2026) |
+| D9 | ¿Con qué se mandan los mails? | Resend (gratis hasta 3.000 mails por mes y 100 por día), desde un mail del dominio atriumstudio.com.ar | ✅ Resend (6/12/2026) |
+| D10 | ¿Rol de solo lectura (clientes, inversores)? | Más adelante (#29); ahora solo Usuario y Administrador | ✅ Más adelante (6/12/2026) |
+| D11 | ¿El administrador ve qué hizo cada usuario (actividad)? | Por ahora solo último ingreso; un registro de actividad más adelante | ✅ Solo último ingreso (6/12/2026) |
+| D12 | ¿Las empresas se dan de alta solas (registro abierto con prueba gratis)? | No por ahora: solo el super administrador. El autoregistro va con el cobro de suscripciones | ✅ No por ahora (6/12/2026) |
