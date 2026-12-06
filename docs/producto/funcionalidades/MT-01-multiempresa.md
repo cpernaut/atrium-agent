@@ -2,7 +2,7 @@
 
 **Estado:** Borrador (historias para revisar; decisiones D1 a D12 pendientes)
 **Prioridad:** Alta (requisito para vender Atrium Studio como SaaS)
-**Depende de:** todo lo existente (F-01 a F-06): cambia quién ve cada dato · Issue: a crear
+**Depende de:** todo lo existente (F-01 a F-06): cambia quién ve cada dato · Issue: #58
 
 ## Objetivo
 
