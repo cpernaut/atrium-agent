@@ -182,6 +182,17 @@ si estoy desactivado o mi empresa está suspendida.
 3. **MT-1c · Panel de usuarios** (MT-H6).
 4. **MT-1d · Panel de empresas** (MT-H2).
 
+## Implementación
+
+| Parte | Estado | Dónde |
+| --- | --- | --- |
+| MT-1a · Empresas y aislamiento | Hecha (#58) | Esquema: sección «MT-01 · Multiempresa» al principio de `supabase_schema.sql` (tablas `empresas`, `miembros`, `super_admins`, `super_admin_vista`; funciones `mi_empresa()`, `empresa_visible()`, `puede_escribir()`, `mi_membresia()`, `ver_empresa()`) y `empresa_id` en obras, rubros y proveedores. App: `atrium/empresas.py`, login y «Ver empresa» en `app.py`. Tests: `tests/sql/test_rls_mt01.sql`, `tests/e2e/test_multiempresa_flows.py`, `tests/test_empresas.py`, LIVE-33 a 35 |
+| MT-1b · Invitaciones y contraseña | Pendiente | — |
+| MT-1c · Panel de usuarios | Pendiente | — |
+| MT-1d · Panel de empresas | Pendiente | — |
+
+Mientras falten MT-1b a 1d, los usuarios y las empresas se cargan por SQL (README).
+
 ## Decisiones
 
 | # | Pregunta | Recomendación | Decisión |

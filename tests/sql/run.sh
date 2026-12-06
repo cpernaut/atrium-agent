@@ -51,6 +51,8 @@ echo "OK  actualización desde el esquema anterior a #35, con datos, dos veces s
 echo "OK  instalación desde cero, dos veces sin errores"
 "${PSQL[@]}" -d "$DB" -At -f tests/sql/test_rls_f03.sql 2>&1 | grep -E "OK|FALL|ERROR" | sed 's/^.*NOTICE:  //'
 tests/sql/test_concurrencia.sh "$DB"
+# MT-01: después de todo lo anterior, porque suma una segunda empresa.
+"${PSQL[@]}" -d "$DB" -At -f tests/sql/test_rls_mt01.sql 2>&1 | grep -E "OK|FALL|ERROR" | sed 's/^.*NOTICE:  //'
 "${PSQL[@]}" -d postgres -c "drop database $DB" >/dev/null
 }
 

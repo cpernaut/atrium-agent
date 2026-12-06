@@ -69,7 +69,10 @@ def test_precarga_coincide_con_el_esquema():
     """La lista en Python es la misma, en el mismo orden, que la del SQL."""
 
     sql = (REPO_ROOT / "supabase_schema.sql").read_text(encoding="utf-8")
-    bloque = sql.split("insert into public.rubros (nombre, orden) values", 1)[1].split(";", 1)[0]
+    # MT-01: la lista vive en la función rubros_iniciales() (la usa cada empresa nueva).
+    bloque = sql.split("create or replace function public.rubros_iniciales()", 1)[1].split(
+        "$$;", 1
+    )[0]
     en_sql = [(n, int(o)) for n, o in re.findall(r"\('([^']+)',\s*(\d+)\)", bloque)]
     assert en_sql == list(finanzas.RUBROS_INICIALES)
     assert ("Steel frame", 50) in en_sql

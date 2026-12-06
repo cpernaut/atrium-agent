@@ -475,7 +475,7 @@ def test_f06_ca_15_instrucciones_en_los_datos_no_escriben(e2e):
         at = cancelar[0].click().run()
     assert [p["nombre"] for p in proveedores.list_proveedores(e2e.db)] == ["Hierros Sur"]
     assert finanzas.list_gastos(e2e.db, 1) == []
-    assert "🏢" not in texts(at) and "💸" not in texts(at)
+    assert "🏢 Proveedor agregado" not in texts(at) and "💸" not in texts(at)
 
 
 def test_f06_ca_15b_si_el_usuario_lo_pide_si_escribe(e2e):

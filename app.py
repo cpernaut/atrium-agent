@@ -36,12 +36,13 @@ from supabase import AuthApiError  # noqa: E402
 import navegacion  # noqa: E402
 import obras_ui  # noqa: E402
 from agente_ui import load_history, render_agente  # noqa: E402
-from atrium import auth, observability  # noqa: E402
+from atrium import auth, empresas, observability  # noqa: E402
 from atrium.config import ConfigError, settings  # noqa: E402
 from atrium.rag import build_graph  # noqa: E402
 from atrium.vectorstore import collection_size  # noqa: E402
 from proveedores_ui import render_proveedores_page  # noqa: E402
 from rubros_ui import render_rubros_page  # noqa: E402
+from ui_utils import texto_seguro  # noqa: E402
 
 observability.refresh_env_cache()
 
@@ -117,8 +118,16 @@ def get_graph(supabase, user):
 # Auth
 # --------------------------------------------------------------------------- #
 def require_login(supabase):
-    if st.session_state.get("user"):
+    if st.session_state.get("user") and st.session_state.get("membresia"):
         return st.session_state.user
+    if st.session_state.get("user"):  # a session from before MT-01: read its empresa
+        try:
+            st.session_state.membresia = empresas.entrar(supabase)
+            return st.session_state.user
+        except empresas.EmpresasError:
+            auth.sign_out(supabase)
+            st.session_state.clear()
+            st.rerun()
 
     logo_centrado()
     titulo()
@@ -130,10 +139,18 @@ def require_login(supabase):
 
     if submitted:
         try:
-            st.session_state.user = auth.sign_in(supabase, email, password)
+            user = auth.sign_in(supabase, email, password)
         except AuthApiError as exc:
             st.error(f"No se pudo iniciar sesión: {exc}")
             st.stop()
+        # MT-01: sin empresa activa no se entra (MT-CA-9).
+        try:
+            st.session_state.membresia = empresas.entrar(supabase)
+        except empresas.EmpresasError as exc:
+            auth.sign_out(supabase)
+            st.error(f"No podés entrar: {texto_seguro(exc)}")
+            st.stop()
+        st.session_state.user = user
         st.rerun()
 
     st.stop()
@@ -142,6 +159,63 @@ def require_login(supabase):
 # --------------------------------------------------------------------------- #
 # Sidebar
 # --------------------------------------------------------------------------- #
+def render_empresa(supabase) -> None:
+    """Top of the left menu: the empresa; for the super administrador, which one
+    to look at (read-only, MT-01 D2)."""
+
+    membresia: empresas.Membresia = st.session_state.membresia
+    with st.sidebar:
+        if not membresia.super_admin:
+            st.caption(f"🏢 {texto_seguro(membresia.empresa)}")
+            return
+        try:
+            lista = empresas.list_empresas(supabase)
+        except empresas.EmpresasError as exc:
+            st.caption(f"🏢 {texto_seguro(membresia.empresa_visible)}")
+            st.caption(f"⚠️ {texto_seguro(exc)}")
+            return
+        ids = [e["id"] for e in lista]
+        actual = membresia.vista_id or membresia.empresa_id
+        elegida = st.selectbox(
+            "Ver empresa",
+            ids,
+            index=ids.index(actual) if actual in ids else 0,
+            format_func=lambda i: (
+                next(e["nombre"] for e in lista if e["id"] == i)
+                + (" (la tuya)" if i == membresia.empresa_id else "")
+            ),
+            key="ver_empresa",
+            help="Como super administradora ves los datos de cualquier empresa, en modo lectura.",
+        )
+    if elegida != actual:
+        try:
+            empresas.ver_empresa(supabase, elegida)
+            st.session_state.membresia = empresas.entrar(supabase)
+        except empresas.EmpresasError as exc:
+            st.sidebar.error(texto_seguro(exc))
+            return
+        olvidar_al_cambiar_empresa()
+        st.rerun()
+
+
+def olvidar_al_cambiar_empresa() -> None:
+    """Drop what belongs to the empresa that was on screen (obra activa, forms, chat)."""
+
+    for clave in list(st.session_state.keys()):
+        if clave not in {"supabase", "user", "membresia", "graph", "ver_empresa"}:
+            del st.session_state[clave]
+
+
+def aviso_modo_lectura() -> None:
+    membresia: empresas.Membresia = st.session_state.membresia
+    if membresia.viendo_otra:
+        st.info(
+            f"Modo lectura: estás viendo «{texto_seguro(membresia.vista)}». Para cargar o "
+            "editar datos, volvé a tu empresa en «Ver empresa».",
+            icon="👁️",
+        )
+
+
 def render_cuenta(supabase, user) -> None:
     """Bottom of the left menu: who is logged in, sign out and diagnostics."""
 
@@ -211,6 +285,8 @@ if "thread_id" not in st.session_state:
 lista = obras_ui.load_obras(supabase)
 with st.sidebar:
     beta()
+render_empresa(supabase)
+with st.sidebar:
     obra_id = obras_ui.select_obra(supabase, user, lista or [])
 obra = next((o for o in lista or [] if o["id"] == obra_id), None)
 sin_obras = lista == []
@@ -230,6 +306,7 @@ with st.sidebar:
 render_cuenta(supabase, user)
 
 # The obra activa is always visible on top; the agent floats bottom right.
+aviso_modo_lectura()
 obras_ui.render_encabezado(obra)
 obras_ui.mostrar_avisos()
 pagina.run()

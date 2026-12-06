@@ -67,6 +67,16 @@ resultado esperado verificable.
 | UX-03-CA-15b | Rubro repetido | No se agrega; conserva lo escrito |
 | UX-03-CA-16 | Proveedores | «Próximamente» |
 
+## E2E simulado — MT-01 Multiempresa (`tests/e2e/test_multiempresa_flows.py`, #58)
+
+| ID | Caso | Resultado esperado |
+| --- | --- | --- |
+| MT-H7 | Entrar | El menú muestra «🏢» y el nombre de la empresa |
+| MT-CA-9 | Entrar con un usuario desactivado o de una empresa suspendida | No entra: ve el motivo y se cierra la sesión |
+| MT-H1 | Entrar con una cuenta sin empresa | No entra: se le pide una invitación |
+| MT-CA-12 | La super administradora elige otra empresa en «Ver empresa» | Aviso «Modo lectura: estás viendo …»; al volver a la suya, desaparece |
+| MT-H2 | Usuario que no es super administrador | No tiene «Ver empresa» |
+
 ## E2E simulado — SEG-01 Revisión de lo que se guarda (`tests/e2e/test_sanidad_flows.py`, #53)
 
 | ID | Caso | Resultado esperado |
@@ -195,6 +205,15 @@ existentes (10 % del presupuesto, en su moneda). Con dos conexiones a la vez
 rubro o se borra nunca deja un gasto con el rubro viejo ni vigente bajo un ítem
 borrado.
 
+**MT-01** (`tests/sql/test_rls_mt01.sql`): la migración deja usuarios y datos en
+Atrium Studio; una empresa nueva recibe sus 18 rubros; un usuario de otra empresa
+no ve ni escribe obras, bitácora, presupuesto, gastos, proveedores ni
+calificaciones ajenas, no usa rubros ni proveedores ajenos, no cambia la empresa
+de un registro, no se suma a otra empresa, no sube el cupo ni se hace super
+administrador; un usuario desactivado o de una empresa suspendida no ve nada; el
+super administrador ve todas las empresas, mira otra en modo lectura (sin poder
+escribir) y vuelve a la suya; sin login no se ven empresas ni miembros.
+
 ## E2E real — reglas de la base (Supabase)
 
 | ID | Área | Caso | Resultado esperado |
@@ -230,6 +249,9 @@ borrado.
 | LIVE-29 | Proveedores | B edita el proveedor de A, repite su nombre, cambia o firma la calificación de A, o manda otro autor | Edita sí; lo demás rechazado; la base firma con el mail del login; cada uno la suya |
 | LIVE-30 | Proveedores | Gasto o calificación nueva para un proveedor eliminado, salteando la app | Rechazados; el gasto que ya lo tenía lo conserva |
 | LIVE-31 | Texto limpio | Nota con un carácter invisible o con [[ ]], salteando la app | Rechazada; un texto normal sí se guarda (#53) |
+| LIVE-33 | Multiempresa | Un usuario de otra empresa busca y edita la obra, la bitácora y los proveedores de A | No los ve ni los modifica; B, de la empresa de A, sí los ve (MT-CA-1) |
+| LIVE-34 | Multiempresa | Sumarse a otra empresa, subir el cupo, hacerse super administrador o mirar otra empresa | Rechazado o sin efecto; sin login no se ve ninguna empresa |
+| LIVE-35 | Multiempresa | Las herramientas del agente de otra empresa buscan la obra de A | No la encuentran (MT-CA-2) |
 | LIVE-32 | Ítems por unidad | Total que no es cantidad × precio, o unidad fuera de la lista, salteando la app | Rechazados; un cambio consistente sí se guarda (#55, F-03-CA-46) |
 
 ## Cómo ver los resultados

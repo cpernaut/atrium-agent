@@ -85,11 +85,15 @@ streamlit run app.py
 
 1. SQL Editor → correr `supabase_schema.sql` (crea `mensajes`, `obras`,
    `bitacora` + RLS). Se puede volver a correr sin problema.
-2. Authentication → Users → crear un usuario por cada persona del equipo (la
-   app solo hace login).
+2. Multiempresa (MT-01): cada usuario ve solo los datos de su empresa. Al correr
+   el esquema por primera vez, los datos y usuarios que ya existían quedan en la
+   empresa «Atrium Studio». Hasta que estén las invitaciones (MT-1b), un usuario
+   nuevo se crea en Authentication → Users y se suma a su empresa por SQL:
+   `insert into public.miembros (user_id, empresa_id, rol) values ('<id>', <empresa>, 'usuario');`
+   El super administrador también se carga solo por SQL:
+   `insert into public.super_admins (user_id) values ('<id>');`
 3. Authentication → Sign In / Providers → desactivar **Allow new users to sign
-   up**: las obras son compartidas por todos los usuarios logueados, así que
-   nadie más tiene que poder registrarse.
+   up**: solo se entra con una cuenta sumada a una empresa.
 
 Para sumar normativa de otro municipio: agregar el PDF a `docs/`, correr
 `python ingest.py` y mapear el municipio en `NORMATIVA_POR_MUNICIPIO`

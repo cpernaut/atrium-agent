@@ -63,20 +63,41 @@ def _make_user(admin: Client, run_id: str, label: str):
     return SimpleNamespace(id=created.id, email=email, client=client)
 
 
+def _make_empresa(admin: Client, nombre: str) -> int:
+    """MT-01: a throwaway empresa (it gets its 18 rubros from the database)."""
+
+    return admin.table("empresas").insert({"nombre": nombre, "cupo": 10}).execute().data[0]["id"]
+
+
+def _sumar(admin: Client, empresa_id: int, user, rol: str = "usuario") -> None:
+    admin.table("miembros").insert(
+        {"user_id": user.id, "empresa_id": empresa_id, "rol": rol}
+    ).execute()
+
+
 @pytest.fixture(scope="session")
 def users(admin, run_id):
-    """Two signed-in team members, A and B. Removed with all their data at the end."""
+    """Two signed-in team members, A and B, of one throwaway empresa, and C, of
+    another one (MT-01). Removed with all their data at the end."""
 
-    made = []
+    made, empresas_ids = [], []
     try:
+        empresas_ids.append(_make_empresa(admin, f"{PREFIX} Empresa {run_id}"))
+        empresas_ids.append(_make_empresa(admin, f"{PREFIX} Otra {run_id}"))
         made.append(_make_user(admin, run_id, "a"))
         made.append(_make_user(admin, run_id, "b"))
-        yield SimpleNamespace(a=made[0], b=made[1])
+        made.append(_make_user(admin, run_id, "c"))
+        _sumar(admin, empresas_ids[0], made[0], "admin")
+        _sumar(admin, empresas_ids[0], made[1])
+        _sumar(admin, empresas_ids[1], made[2])
+        yield SimpleNamespace(
+            a=made[0], b=made[1], c=made[2], empresa=empresas_ids[0], otra=empresas_ids[1]
+        )
     finally:
-        cleanup(admin, [u.id for u in made])
+        cleanup(admin, [u.id for u in made], empresas_ids)
 
 
-def cleanup(admin: Client, user_ids: list[str]) -> None:
+def cleanup(admin: Client, user_ids: list[str], empresas_ids: list[int] = ()) -> None:
     """Delete ONLY what this run's throwaway users created, then the users.
 
     Never by name: an obra called «[E2E] …» by someone else (or by another
@@ -94,6 +115,12 @@ def cleanup(admin: Client, user_ids: list[str]) -> None:
         admin.table("rubros").delete().eq("creado_por", user_id).execute()
         admin.table("mensajes").delete().eq("user_id", user_id).execute()
         admin.auth.admin.delete_user(user_id)
+    # MT-01: the throwaway empresas, with their seeded rubros (only this run's ids).
+    for empresa_id in empresas_ids:
+        for tabla in ("obras", "proveedores", "rubros"):
+            admin.table(tabla).delete().eq("empresa_id", empresa_id).execute()
+        admin.table("miembros").delete().eq("empresa_id", empresa_id).execute()
+        admin.table("empresas").delete().eq("id", empresa_id).execute()
 
 
 @pytest.fixture

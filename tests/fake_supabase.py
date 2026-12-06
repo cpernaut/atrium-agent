@@ -109,9 +109,44 @@ class FakeSupabase:
         self.ids = defaultdict(lambda: itertools.count(1))  # one sequence per table
         self.fail: str | None = None
         self.max_rows_por_respuesta: int | None = None
+        # MT-01: the signed-in user's membership, as mi_membresia() returns it.
+        self.membresia = {
+            "empresa_id": 1,
+            "empresa": "Atrium Studio",
+            "rol": "admin",
+            "activo": True,
+            "suspendida": False,
+            "super_admin": False,
+            "vista_id": 1,
+            "vista": "Atrium Studio",
+        }
+        self.tables["empresas"] = [{"id": 1, "nombre": "Atrium Studio", "suspendida": False}]
+        next(self.ids["empresas"])  # id 1 is taken
+        self.rpcs = {
+            "mi_membresia": lambda _p: [dict(self.membresia)] if self.membresia else [],
+            "ver_empresa": self._ver_empresa,
+        }
+
+    def _ver_empresa(self, params):
+        empresa = next(e for e in self.tables["empresas"] if e["id"] == params["empresa"])
+        self.membresia.update(vista_id=empresa["id"], vista=empresa["nombre"])
+        return []
 
     def table(self, name):
         return _Query(self, name)
+
+    def rpc(self, name, params=None):
+        """A database function: ``self.rpcs[name](params)`` gives its rows."""
+
+        db = self
+
+        class _Rpc:
+            def execute(self):
+                if db.fail:
+                    raise RuntimeError(db.fail)
+                return SimpleNamespace(data=db.rpcs[name](params or {}))
+
+        return _Rpc()
 
 
 def seed_rubros(db: FakeSupabase) -> None:
