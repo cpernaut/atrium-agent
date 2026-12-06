@@ -25,6 +25,20 @@ def test_mt_ca_9_desactivado_no_entra(e2e):
     assert "user" not in at.session_state
 
 
+def test_mt_ca_9_desactivado_con_la_sesion_abierta_sale(e2e):
+    """MT-CA-9: si desactivan a un usuario mientras usa la app, al minuto se cierra su
+    sesión y ve el motivo en la pantalla de ingreso."""
+
+    at = e2e.login()
+    assert "user" in at.session_state
+    e2e.db.membresia["activo"] = False
+    at.session_state["membresia_validada"] = 0.0  # pasó más de un minuto
+    at = at.run()
+
+    assert "user" not in at.session_state
+    assert "Se cerró tu sesión: Tu usuario está desactivado" in texts(at)
+
+
 def test_mt_ca_9_empresa_suspendida_no_entra(e2e):
     """MT-CA-9: con la empresa suspendida nadie de ella entra, y se explica por qué."""
 

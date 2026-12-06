@@ -46,15 +46,17 @@ class Membresia:
         return self.vista or self.empresa
 
 
-def entrar(client: Client) -> Membresia:
-    """Membership of the signed-in user; also records their last login (MT-H7).
+def entrar(client: Client, registrar: bool = True) -> Membresia:
+    """Membership of the signed-in user; with ``registrar`` also records their last
+    login (MT-H7). The app calls it again now and then without it, so a user who is
+    deactivated (or whose empresa is suspended) is signed out.
 
     Raises ``EmpresasError`` when the user has no empresa, is deactivated or
     their empresa is suspended: they can't use the app (MT-CA-9).
     """
 
     try:
-        filas = client.rpc("mi_membresia").execute().data or []
+        filas = client.rpc("mi_membresia", {"registrar": registrar}).execute().data or []
     except Exception as exc:  # noqa: BLE001 - network or schema: shown as text
         raise EmpresasError(f"No se pudo leer tu empresa: {exc}") from exc
     if not filas:

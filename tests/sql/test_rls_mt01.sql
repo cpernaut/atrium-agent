@@ -102,7 +102,7 @@ select pg_temp.falla($$update public.empresas set cupo = 100$$, '42501');
 select pg_temp.falla($$insert into public.super_admins values ('00000000-0000-0000-0000-00000000000c')$$, '42501');
 select pg_temp.falla($$select public.ver_empresa((select empresa from ids_atrium))$$, '42501');
 select pg_temp.ok(
-  (select empresa = 'Otra SA' and rol = 'usuario' and not super_admin from public.mi_membresia()),
+  (select empresa = 'Otra SA' and rol = 'usuario' and not super_admin from public.mi_membresia(true)),
   'MT-H7: mi_membresia devuelve la empresa y el rol');
 reset role;
 select pg_temp.ok(
@@ -159,6 +159,24 @@ select pg_temp.ok(
   and (select empresa_id from public.obras where nombre = 'Del super admin en Atrium')
       = (select empresa from ids_atrium),
   'MT-CA-12 / D2: mirando otra empresa no puede escribir; de vuelta en la suya, sí');
+
+-- Un super administrador desactivado, con una vista elegida, no ve nada.
+select pg_temp.como('authenticated', '00000000-0000-0000-0000-00000000000e');
+select public.ver_empresa((select id from public.empresas where nombre = 'Otra SA'));
+reset role;
+update public.miembros set activo = false where user_id = '00000000-0000-0000-0000-00000000000e';
+select pg_temp.como('authenticated', '00000000-0000-0000-0000-00000000000e');
+select pg_temp.ok(
+  (select count(*) from public.obras) = 0 and (select count(*) from public.rubros) = 0,
+  'MT-CA-9: un super administrador desactivado tampoco ve nada, aunque tuviera otra empresa elegida');
+reset role;
+update public.empresas set suspendida = true where id = (select empresa from ids_atrium);
+select pg_temp.como('authenticated', '00000000-0000-0000-0000-00000000000e');
+select pg_temp.ok((select count(*) from public.obras) = 0,
+  'MT-CA-9: ni con su empresa suspendida');
+reset role;
+update public.empresas set suspendida = false where id = (select empresa from ids_atrium);
+update public.miembros set activo = true where user_id = '00000000-0000-0000-0000-00000000000e';
 
 -- ----- sin login -----
 select pg_temp.como('anon', null);

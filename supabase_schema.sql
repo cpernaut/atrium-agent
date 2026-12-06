@@ -106,10 +106,12 @@ stable
 security definer
 set search_path = ''
 as $$
-    select coalesce(
+    -- La vista elegida vale solo mientras el super administrador siga activo en
+    -- una empresa no suspendida: desactivado, no ve nada (como cualquiera).
+    select case when public.mi_empresa() is null then null else coalesce(
         (select v.empresa_id from public.super_admin_vista v
           where v.user_id = (select auth.uid()) and public.es_super_admin()),
-        public.mi_empresa())
+        public.mi_empresa()) end
 $$;
 
 -- Se puede escribir solo en la propia empresa y mientras se la está mirando.
@@ -1233,7 +1235,10 @@ revoke update (empresa_id) on public.obras, public.rubros, public.proveedores
 
 -- Al entrar: la empresa, el rol y si es super administrador, y queda registrado
 -- el último ingreso (MT-H7). Sin empresa activa no devuelve nada.
-create or replace function public.mi_membresia()
+-- Con registrar = false solo consulta (la app la vuelve a llamar cada tanto
+-- para cerrar la sesión de quien fue desactivado).
+drop function if exists public.mi_membresia();
+create or replace function public.mi_membresia(registrar boolean default false)
 returns table (empresa_id bigint, empresa text, rol text, activo boolean, suspendida boolean,
                super_admin boolean, vista_id bigint, vista text)
 language plpgsql
@@ -1241,7 +1246,9 @@ security definer
 set search_path = ''
 as $$
 begin
-  update public.miembros set ultimo_ingreso = now() where user_id = (select auth.uid());
+  if registrar then
+    update public.miembros set ultimo_ingreso = now() where user_id = (select auth.uid());
+  end if;
   return query
   select m.empresa_id, e.nombre, m.rol, m.activo, e.suspendida, public.es_super_admin(),
          public.empresa_visible(), (select v.nombre from public.empresas v
@@ -1250,8 +1257,8 @@ begin
    where m.user_id = (select auth.uid());
 end;
 $$;
-revoke execute on function public.mi_membresia() from public, anon;
-grant execute on function public.mi_membresia() to authenticated;
+revoke execute on function public.mi_membresia(boolean) from public, anon;
+grant execute on function public.mi_membresia(boolean) to authenticated;
 
 -- El super administrador elige qué empresa mirar (D2); la suya, para volver.
 create or replace function public.ver_empresa(empresa bigint)

@@ -27,6 +27,7 @@ except Exception:  # noqa: BLE001 - no secrets file configured yet
 apply_env(_secrets)
 
 import base64  # noqa: E402
+import time  # noqa: E402
 import uuid  # noqa: E402
 from pathlib import Path  # noqa: E402
 
@@ -117,21 +118,31 @@ def get_graph(supabase, user):
 # --------------------------------------------------------------------------- #
 # Auth
 # --------------------------------------------------------------------------- #
+# How often an open session checks again that the user is still active (MT-CA-9).
+REVALIDAR_CADA_S = 60
+
+
 def require_login(supabase):
-    if st.session_state.get("user") and st.session_state.get("membresia"):
+    if st.session_state.get("user"):
+        # Sessions from before MT-01 have no membership yet; open ones re-check it
+        # every minute, so a deactivated user (or suspended empresa) is signed out.
+        ultima = st.session_state.get("membresia_validada", 0.0)
+        if not st.session_state.get("membresia") or time.time() - ultima > REVALIDAR_CADA_S:
+            try:
+                st.session_state.membresia = empresas.entrar(supabase, registrar=False)
+                st.session_state.membresia_validada = time.time()
+            except empresas.EmpresasError as exc:
+                auth.sign_out(supabase)
+                st.session_state.clear()
+                st.session_state.aviso_salida = str(exc)
+                st.rerun()
         return st.session_state.user
-    if st.session_state.get("user"):  # a session from before MT-01: read its empresa
-        try:
-            st.session_state.membresia = empresas.entrar(supabase)
-            return st.session_state.user
-        except empresas.EmpresasError:
-            auth.sign_out(supabase)
-            st.session_state.clear()
-            st.rerun()
 
     logo_centrado()
     titulo()
     st.caption("Ingresá con tu cuenta del equipo.")
+    if aviso := st.session_state.pop("aviso_salida", None):
+        st.warning(f"Se cerró tu sesión: {texto_seguro(aviso)}")
     with st.form("login"):
         email = st.text_input("Email", key="login_email")
         password = st.text_input("Contraseña", type="password", key="login_password")
@@ -146,6 +157,7 @@ def require_login(supabase):
         # MT-01: sin empresa activa no se entra (MT-CA-9).
         try:
             st.session_state.membresia = empresas.entrar(supabase)
+            st.session_state.membresia_validada = time.time()
         except empresas.EmpresasError as exc:
             auth.sign_out(supabase)
             st.error(f"No podés entrar: {texto_seguro(exc)}")
@@ -202,7 +214,14 @@ def olvidar_al_cambiar_empresa() -> None:
     """Drop what belongs to the empresa that was on screen (obra activa, forms, chat)."""
 
     for clave in list(st.session_state.keys()):
-        if clave not in {"supabase", "user", "membresia", "graph", "ver_empresa"}:
+        if clave not in {
+            "supabase",
+            "user",
+            "membresia",
+            "membresia_validada",
+            "graph",
+            "ver_empresa",
+        }:
             del st.session_state[clave]
 
 
