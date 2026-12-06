@@ -22,6 +22,7 @@ cuando está en `Lista` (sus *Decisiones pendientes* resueltas).
 - Archivar obras y editar notas (mejoras de F-02, #26). Editar los datos de la
   obra ya está, en su Detalle (UX-03).
 - Unir proveedores duplicados (mejora de F-06).
+- **Base compartida de proveedores y rubros**, además de la de cada empresa (#59; mejora de MT-01).
 - **Ofertas de proveedores por ítem** (#36), sobre la lista de F-06: candidata a F-07.
 - Renombrar rubros (la pantalla de UX-03 agrega, ordena y desactiva).
 - **Flujo de fondos** del flipping: ingresos, señas, aportes de socios y
