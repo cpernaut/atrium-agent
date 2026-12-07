@@ -47,6 +47,7 @@ class FakeAuth:
         self.actual: str | None = None
         self.updates: list[dict] = []
         self.falla_update = False
+        self.recuperaciones: dict[str, str] = {}  # token_hash -> email (MT-1b)
 
     def sign_in_with_password(self, credentials):
         email, password = credentials["email"], credentials["password"]
@@ -63,7 +64,19 @@ class FakeAuth:
             raise AuthApiError("network down", 500, "unexpected_failure")
         self.updates.append(atributos)
         self.metadata[self.actual].update(atributos.get("data", {}))
+        if "password" in atributos:
+            self.users[self.actual] = atributos["password"]
         return SimpleNamespace(user=None)
+
+    def verify_otp(self, params):
+        """MT-1b: the recovery link signs the user in (once)."""
+
+        email = self.recuperaciones.pop(params.get("token_hash"), None)
+        if params.get("type") != "recovery" or email is None:
+            raise AuthApiError("Email link is invalid or has expired", 403, "otp_expired")
+        self.actual = email
+        user = SimpleNamespace(id=f"id-{email}", email=email, user_metadata={})
+        return SimpleNamespace(user=user, session=SimpleNamespace())
 
     def sign_out(self):
         self.signed_out += 1

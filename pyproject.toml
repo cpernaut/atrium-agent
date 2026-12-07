@@ -11,6 +11,10 @@ target-version = "py313"
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "C4"]
 
+[tool.ruff.lint.isort]
+# supabase/ holds the server functions (TypeScript); `supabase` is the library.
+known-third-party = ["supabase"]
+
 [tool.ruff.lint.per-file-ignores]
 # app.py must bridge st.secrets into the environment before the heavy imports.
 "app.py" = ["E402"]

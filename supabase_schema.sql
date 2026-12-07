@@ -1331,3 +1331,454 @@ update public.miembros m set rol = 'admin'
 -- TRUNCATE, REFERENCES y TRIGGER no pasan por RLS: ningún cliente los necesita
 -- (Supabase los otorga por defecto a anon y authenticated en cada tabla nueva).
 revoke truncate, references, trigger on all tables in schema public from anon, authenticated;
+
+-- --------------------------------------------------------------------------- --
+-- MT-1b · Invitaciones y contraseña (#58)
+-- --------------------------------------------------------------------------- --
+-- El administrador de una empresa (o el super administrador, en cualquiera)
+-- invita por mail. El mail lleva un link propio que vence a los 7 días (D8): la
+-- cuenta recién se crea al aceptar, así un link vencido o cancelado no crea a
+-- nadie (MT-CA-8). Mandar el mail y crear la cuenta lo hacen funciones del
+-- servidor (supabase/functions/), que llaman a las funciones de acá: todas las
+-- reglas (quién invita, cupo, una empresa por usuario) se controlan en la base.
+
+create table if not exists public.invitaciones (
+    id          bigint generated always as identity primary key,
+    empresa_id  bigint not null references public.empresas (id),
+    email       text not null check (
+                    char_length(email) <= 254
+                    and email ~ '^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$'),
+    rol         text not null default 'usuario' check (rol in ('admin', 'usuario')),
+    estado      text not null default 'pendiente'
+                    check (estado in ('pendiente', 'aceptada', 'cancelada')),
+    token_hash  text not null unique,
+    vence       timestamptz not null default now() + interval '7 days',
+    enviada_en  timestamptz,
+    user_id     uuid references auth.users (id) on delete set null,
+    creado_por  uuid references auth.users (id) default auth.uid(),
+    created_at  timestamptz not null default now(),
+    resuelta_en timestamptz
+);
+create unique index if not exists invitaciones_una_pendiente
+    on public.invitaciones (email) where estado = 'pendiente';
+create index if not exists invitaciones_empresa_idx
+    on public.invitaciones (empresa_id, created_at desc);
+alter table public.invitaciones enable row level security;
+
+-- Mails mandados (invitaciones y recuperación de contraseña): para no pasarse
+-- del límite diario de Resend (D9) ni dejar que alguien llene la casilla de otro.
+create table if not exists public.envios_mail (
+    id         bigint generated always as identity primary key,
+    tipo       text not null check (tipo in ('invitacion', 'recuperacion')),
+    destino    text not null,  -- sha256 del mail: no guardamos mails de más
+    created_at timestamptz not null default now()
+);
+create index if not exists envios_mail_destino_idx on public.envios_mail (destino, created_at);
+create index if not exists envios_mail_fecha_idx on public.envios_mail (created_at);
+alter table public.envios_mail enable row level security;
+revoke all on public.envios_mail from anon, authenticated;
+
+create or replace function public.es_admin_de(empresa bigint)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    -- Administrador activo de esa empresa (no suspendida), o super administrador.
+    select public.es_super_admin() or exists (
+        select 1 from public.miembros m join public.empresas e on e.id = m.empresa_id
+         where m.user_id = (select auth.uid()) and m.empresa_id = empresa
+           and m.rol = 'admin' and m.activo and not e.suspendida)
+$$;
+revoke execute on function public.es_admin_de(bigint) from public, anon;
+grant execute on function public.es_admin_de(bigint) to authenticated, service_role;
+
+-- Los administradores ven las invitaciones de su empresa (nunca el token).
+revoke all on public.invitaciones from anon, authenticated;
+grant select (id, empresa_id, email, rol, estado, vence, enviada_en, creado_por,
+              created_at, resuelta_en)
+    on public.invitaciones to authenticated;
+drop policy if exists "invitaciones: administradores de la empresa" on public.invitaciones;
+create policy "invitaciones: administradores de la empresa" on public.invitaciones
+    for select to authenticated using (public.es_admin_de(empresa_id));
+
+-- Cupo (D4): solo los usuarios activos ocupan lugar, administradores incluidos.
+-- Se controla en la base para cualquier alta o reactivación, venga de donde venga.
+create or replace function public.miembro_respeta_cupo()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  limite int;
+  activos int;
+begin
+  if not new.activo
+     or (tg_op = 'UPDATE' and old.activo and old.empresa_id = new.empresa_id) then
+    return new;
+  end if;
+  -- Bloquea la empresa: dos altas simultáneas no pasan juntas el cupo.
+  select cupo into limite from public.empresas where id = new.empresa_id for update;
+  select count(*) into activos from public.miembros
+   where empresa_id = new.empresa_id and activo and user_id <> new.user_id;
+  if activos >= limite then
+    raise exception 'La empresa llegó a su cupo de usuarios (% de %).', activos, limite
+      using errcode = '23514';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function public.miembro_respeta_cupo() from public, anon, authenticated;
+drop trigger if exists miembros_respeta_cupo on public.miembros;
+create trigger miembros_respeta_cupo
+    before insert or update of activo, empresa_id on public.miembros
+    for each row execute function public.miembro_respeta_cupo();
+
+create or replace function public.cupo_empresa(empresa bigint)
+returns table (cupo int, activos int)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    select e.cupo,
+           (select count(*)::int from public.miembros m where m.empresa_id = e.id and m.activo)
+      from public.empresas e
+     where e.id = empresa and public.es_admin_de(empresa)
+$$;
+revoke execute on function public.cupo_empresa(bigint) from public, anon;
+grant execute on function public.cupo_empresa(bigint) to authenticated;
+
+-- Un token nuevo: 256 bits al azar (gen_random_uuid usa el generador seguro);
+-- en la base queda solo su sha256.
+create or replace function public.token_nuevo()
+returns text
+language sql
+volatile
+set search_path = ''
+as $$
+    select replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')
+$$;
+create or replace function public.hash_token(token text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+    select encode(sha256(convert_to(coalesce(token, ''), 'UTF8')), 'hex')
+$$;
+revoke execute on function public.token_nuevo(), public.hash_token(text)
+    from public, anon, authenticated;
+
+create or replace function public.contar_envio(p_tipo text, p_email text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if (select count(*) from public.envios_mail where created_at > now() - interval '1 day') >= 90 then
+    raise exception 'Se llegó al límite de mails por hoy. Probá de nuevo mañana.'
+      using errcode = '54000';
+  end if;
+  insert into public.envios_mail (tipo, destino) values (p_tipo, public.hash_token(lower(p_email)));
+end;
+$$;
+revoke execute on function public.contar_envio(text, text) from public, anon, authenticated;
+
+-- Invitar (MT-H3, MT-H4). Devuelve el token una sola vez, para el mail.
+create or replace function public.crear_invitacion(p_email text, p_rol text default 'usuario',
+                                                   p_empresa bigint default null)
+returns table (id bigint, token text, email text, rol text, empresa text, vence timestamptz)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_empresa bigint := coalesce(p_empresa, public.mi_empresa());
+  v_email text := lower(btrim(coalesce(p_email, '')));
+  v_nombre text;
+  v_cupo int;
+  v_activos int;
+  v_otra bigint;
+  v_token text := public.token_nuevo();
+  v_id bigint;
+begin
+  if (select auth.uid()) is null or v_empresa is null or not public.es_admin_de(v_empresa) then
+    raise exception 'Solo un administrador de la empresa puede invitar.' using errcode = '42501';
+  end if;
+  select e.nombre, e.cupo into v_nombre, v_cupo from public.empresas e
+   where e.id = v_empresa and not e.suspendida;
+  if v_nombre is null then
+    raise exception 'La empresa está suspendida: no se puede invitar.' using errcode = '23514';
+  end if;
+  if char_length(v_email) > 254 or v_email !~ '^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$' then
+    raise exception 'Ese mail no es válido.' using errcode = '22023';
+  end if;
+  if p_rol not in ('admin', 'usuario') then
+    raise exception 'El rol tiene que ser Usuario o Administrador.' using errcode = '22023';
+  end if;
+  -- D1: una sola empresa por usuario.
+  select m.empresa_id into v_otra
+    from public.miembros m join auth.users u on u.id = m.user_id
+   where lower(u.email) = v_email;
+  if v_otra is not null and v_otra <> v_empresa then
+    raise exception 'Ese mail ya es usuario de otra empresa.' using errcode = '23505';
+  elsif v_otra is not null then
+    raise exception 'Ese mail ya es usuario de la empresa.' using errcode = '23505';
+  end if;
+  -- Una invitación pendiente por mail: la vencida se cancela sola.
+  update public.invitaciones i set estado = 'cancelada', resuelta_en = now()
+   where i.email = v_email and i.estado = 'pendiente' and i.vence < now();
+  if exists (select 1 from public.invitaciones i
+              where i.email = v_email and i.estado = 'pendiente' and i.empresa_id <> v_empresa) then
+    raise exception 'Ese mail ya tiene una invitación pendiente de otra empresa.' using errcode = '23505';
+  end if;
+  if exists (select 1 from public.invitaciones i
+              where i.email = v_email and i.estado = 'pendiente') then
+    raise exception 'Ya hay una invitación pendiente para ese mail: usá «Reenviar».'
+      using errcode = '23505';
+  end if;
+  -- D4: hay que tener lugar (las invitaciones pendientes no ocupan).
+  select count(*) into v_activos from public.miembros m where m.empresa_id = v_empresa and m.activo;
+  if v_activos >= v_cupo then
+    raise exception 'Usaste % de % lugares: pedí más al super administrador o desactivá a alguien.',
+      v_activos, v_cupo using errcode = '23514';
+  end if;
+  perform public.contar_envio('invitacion', v_email);
+  insert into public.invitaciones (empresa_id, email, rol, token_hash)
+  values (v_empresa, v_email, p_rol, public.hash_token(v_token))
+  returning invitaciones.id into v_id;
+  return query select v_id, v_token, v_email, p_rol, v_nombre, i.vence
+                 from public.invitaciones i where i.id = v_id;
+end;
+$$;
+revoke execute on function public.crear_invitacion(text, text, bigint) from public, anon;
+grant execute on function public.crear_invitacion(text, text, bigint) to authenticated;
+
+-- Reenviar: token nuevo y 7 días más (el link anterior deja de andar).
+create or replace function public.renovar_invitacion(p_id bigint)
+returns table (id bigint, token text, email text, rol text, empresa text, vence timestamptz)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  inv public.invitaciones%rowtype;
+  v_token text := public.token_nuevo();
+  v_cupo int;
+  v_activos int;
+begin
+  select * into inv from public.invitaciones i where i.id = p_id for update;
+  if not found or not public.es_admin_de(inv.empresa_id) then
+    raise exception 'No encontré esa invitación.' using errcode = '42501';
+  end if;
+  if inv.estado <> 'pendiente' then
+    raise exception 'Esa invitación ya fue %.', inv.estado using errcode = '23514';
+  end if;
+  select e.cupo into v_cupo from public.empresas e where e.id = inv.empresa_id and not e.suspendida;
+  if v_cupo is null then
+    raise exception 'La empresa está suspendida: no se puede invitar.' using errcode = '23514';
+  end if;
+  select count(*) into v_activos from public.miembros m
+   where m.empresa_id = inv.empresa_id and m.activo;
+  if v_activos >= v_cupo then
+    raise exception 'Usaste % de % lugares: pedí más al super administrador o desactivá a alguien.',
+      v_activos, v_cupo using errcode = '23514';
+  end if;
+  perform public.contar_envio('invitacion', inv.email);
+  update public.invitaciones i
+     set token_hash = public.hash_token(v_token), vence = now() + interval '7 days',
+         enviada_en = null
+   where i.id = p_id;
+  return query select i.id, v_token, i.email, i.rol, e.nombre, i.vence
+                 from public.invitaciones i join public.empresas e on e.id = i.empresa_id
+                where i.id = p_id;
+end;
+$$;
+revoke execute on function public.renovar_invitacion(bigint) from public, anon;
+grant execute on function public.renovar_invitacion(bigint) to authenticated;
+
+create or replace function public.cancelar_invitacion(p_id bigint)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  inv public.invitaciones%rowtype;
+begin
+  select * into inv from public.invitaciones i where i.id = p_id for update;
+  if not found or not public.es_admin_de(inv.empresa_id) then
+    raise exception 'No encontré esa invitación.' using errcode = '42501';
+  end if;
+  if inv.estado <> 'pendiente' then
+    raise exception 'Esa invitación ya fue %.', inv.estado using errcode = '23514';
+  end if;
+  update public.invitaciones i set estado = 'cancelada', resuelta_en = now() where i.id = p_id;
+end;
+$$;
+revoke execute on function public.cancelar_invitacion(bigint) from public, anon;
+grant execute on function public.cancelar_invitacion(bigint) to authenticated;
+
+-- La función que manda el mail anota que salió (solo el servidor).
+create or replace function public.invitacion_enviada(p_id bigint)
+returns void
+language sql
+security definer
+set search_path = ''
+as $$
+    update public.invitaciones set enviada_en = now() where id = p_id
+$$;
+revoke execute on function public.invitacion_enviada(bigint) from public, anon, authenticated;
+grant execute on function public.invitacion_enviada(bigint) to service_role;
+
+-- Qué invitación es un link (para la pantalla «Elegí tu contraseña»): quien tiene
+-- el link ve su mail, la empresa y si sigue vigente; nada más.
+create or replace function public.ver_invitacion(p_token text)
+returns table (email text, empresa text, estado text)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    select i.email, e.nombre,
+           case when i.estado = 'pendiente' and i.vence < now() then 'vencida' else i.estado end
+      from public.invitaciones i join public.empresas e on e.id = i.empresa_id
+     where i.token_hash = public.hash_token(p_token)
+$$;
+revoke execute on function public.ver_invitacion(text) from public;
+grant execute on function public.ver_invitacion(text) to anon, authenticated;
+
+-- Aceptar (MT-H5), en dos pasos que corre la función del servidor: revisar
+-- (antes de crear la cuenta) y aceptar (con la cuenta ya creada, bajo bloqueo).
+create or replace function public.revisar_invitacion(p_token text)
+returns table (id bigint, email text, empresa_id bigint, rol text)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  inv public.invitaciones%rowtype;
+  v_otra bigint;
+  v_activo boolean;
+  v_cupo int;
+  v_activos int;
+  v_suspendida boolean;
+begin
+  select * into inv from public.invitaciones i where i.token_hash = public.hash_token(p_token);
+  if not found then
+    raise exception 'Este link de invitación no es válido. Pedile al administrador que te invite de nuevo.'
+      using errcode = '22023';
+  elsif inv.estado = 'cancelada' then
+    raise exception 'Esta invitación fue cancelada. Pedile al administrador que te invite de nuevo.'
+      using errcode = '22023';
+  elsif inv.estado = 'aceptada' then
+    raise exception 'Esta invitación ya se usó: entrá con tu mail y tu contraseña.'
+      using errcode = '22023';
+  elsif inv.vence < now() then
+    raise exception 'Esta invitación venció. Pedile al administrador que te la reenvíe.'
+      using errcode = '22023';
+  end if;
+  select e.cupo, e.suspendida into v_cupo, v_suspendida from public.empresas e where e.id = inv.empresa_id;
+  if v_suspendida then
+    raise exception 'La empresa está suspendida. Escribile al administrador de la plataforma.'
+      using errcode = '23514';
+  end if;
+  select m.empresa_id, m.activo into v_otra, v_activo
+    from public.miembros m join auth.users u on u.id = m.user_id
+   where lower(u.email) = inv.email;
+  if v_otra is not null and v_otra <> inv.empresa_id then
+    raise exception 'Tu mail ya es usuario de otra empresa: un usuario pertenece a una sola.'
+      using errcode = '23505';
+  elsif v_otra is not null and v_activo then
+    raise exception 'Ya sos usuario de la empresa: entrá con tu mail y tu contraseña.'
+      using errcode = '23505';
+  end if;
+  select count(*) into v_activos from public.miembros m where m.empresa_id = inv.empresa_id and m.activo;
+  if v_activos >= v_cupo then
+    raise exception 'Tu empresa llegó a su cupo de usuarios: avisale al administrador. La invitación sigue pendiente.'
+      using errcode = '23514';
+  end if;
+  return query select inv.id, inv.email, inv.empresa_id, inv.rol;
+end;
+$$;
+revoke execute on function public.revisar_invitacion(text) from public, anon, authenticated;
+grant execute on function public.revisar_invitacion(text) to service_role;
+
+create or replace function public.aceptar_invitacion(p_token text, p_user uuid)
+returns table (email text, empresa text)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  inv record;
+  v_mail text;
+begin
+  -- Bajo bloqueo de la invitación y de la empresa: vuelve a revisar todo.
+  perform 1 from public.invitaciones i where i.token_hash = public.hash_token(p_token) for update;
+  select * into inv from public.revisar_invitacion(p_token);
+  perform 1 from public.empresas e where e.id = inv.empresa_id for update;
+  select lower(u.email) into v_mail from auth.users u where u.id = p_user;
+  if v_mail is distinct from inv.email then
+    raise exception 'La cuenta no coincide con el mail de la invitación.' using errcode = '22023';
+  end if;
+  insert into public.miembros (user_id, empresa_id, rol, activo)
+  values (p_user, inv.empresa_id, inv.rol, true)
+  on conflict (user_id) do update set activo = true, rol = excluded.rol
+   where public.miembros.empresa_id = excluded.empresa_id;
+  update public.invitaciones i
+     set estado = 'aceptada', user_id = p_user, resuelta_en = now()
+   where i.id = inv.id;
+  return query select inv.email, e.nombre from public.empresas e where e.id = inv.empresa_id;
+end;
+$$;
+revoke execute on function public.aceptar_invitacion(text, uuid) from public, anon, authenticated;
+grant execute on function public.aceptar_invitacion(text, uuid) to service_role;
+
+create or replace function public.usuario_por_mail(p_email text)
+returns uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    select u.id from auth.users u where lower(u.email) = lower(btrim(p_email)) limit 1
+$$;
+revoke execute on function public.usuario_por_mail(text) from public, anon, authenticated;
+grant execute on function public.usuario_por_mail(text) to service_role;
+
+-- «Olvidé mi contraseña» (MT-H7): solo para usuarios activos, como mucho 3 por
+-- hora para el mismo mail. Devuelve si corresponde mandar el mail; quien pide
+-- nunca se entera de la respuesta (no revela qué mails tienen cuenta).
+create or replace function public.puede_recuperar(p_email text)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_email text := lower(btrim(coalesce(p_email, '')));
+begin
+  if not exists (select 1 from public.miembros m
+                   join auth.users u on u.id = m.user_id
+                   join public.empresas e on e.id = m.empresa_id
+                  where lower(u.email) = v_email and m.activo and not e.suspendida) then
+    return false;
+  end if;
+  if (select count(*) from public.envios_mail
+       where tipo = 'recuperacion' and destino = public.hash_token(v_email)
+         and created_at > now() - interval '1 hour') >= 3 then
+    return false;
+  end if;
+  perform public.contar_envio('recuperacion', v_email);
+  return true;
+exception when sqlstate '54000' then
+  return false;
+end;
+$$;
+revoke execute on function public.puede_recuperar(text) from public, anon, authenticated;
+grant execute on function public.puede_recuperar(text) to service_role;

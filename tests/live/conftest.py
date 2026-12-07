@@ -120,6 +120,7 @@ def cleanup(admin: Client, user_ids: list[str], empresas_ids: list[int] = ()) ->
     for empresa_id in empresas_ids:
         for tabla in ("obras", "proveedores", "rubros"):
             admin.table(tabla).delete().eq("empresa_id", empresa_id).execute()
+        admin.table("invitaciones").delete().eq("empresa_id", empresa_id).execute()
         admin.table("miembros").delete().eq("empresa_id", empresa_id).execute()
         admin.table("empresas").delete().eq("id", empresa_id).execute()
 

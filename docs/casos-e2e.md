@@ -78,6 +78,30 @@ resultado esperado verificable.
 | MT-CA-12 | La super administradora elige otra empresa en «Ver empresa» | Aviso «Modo lectura: estás viendo …»; al volver a la suya, desaparece |
 | MT-H2 | Usuario que no es super administrador | No tiene «Ver empresa» |
 
+## E2E simulado — MT-1b Invitaciones y contraseña (`tests/e2e/test_invitaciones_flows.py`, #58)
+
+Las tres funciones del servidor se simulan; las suyas propias se prueban con
+`deno test` (`supabase/functions/tests/`, 13 casos: invitar con el login de quien
+invita, mail que no sale, cupo lleno, contraseña corta, link vencido sin crear
+cuenta, «Olvidé mi contraseña» sin revelar qué mails existen, HTML del mail
+escapado y errores de Resend).
+
+| ID | Caso | Resultado esperado |
+| --- | --- | --- |
+| MT-H4 | El administrador abre 👥 Equipo e invita a alguien | Ve «Lugares: 1 de 5 en uso»; la invitación aparece pendiente con su vencimiento y el formulario queda vacío |
+| MT-H4 | Invitar un mail que ya es usuario de otra empresa | Se explica el motivo; el mail escrito sigue en el formulario |
+| MT-CA-6 | Cupo lleno | «Usaste 3 de 3 lugares…» y el botón deshabilitado |
+| MT-CA-11 | Un usuario que no es administrador | No tiene 👥 Equipo en el menú ni lo abre con el link |
+| MT-H4 | Reenviar y cancelar (con confirmación) una invitación | Reenviar da 7 días más; cancelar la saca de las pendientes |
+| MT-H4 | Una invitación sin aceptar después de 7 días | Figura «Invitación vencida», con «Reenviar» |
+| MT-H3 | La super administradora elige otra empresa e invita a su administrador | La invitación sale para esa empresa |
+| MT-H5 | Abrir el link, elegir contraseña | Muestra empresa y mail; al guardar entra directo y el link sale de la barra |
+| MT-H5 | Contraseña de menos de 8 caracteres o distinta de la repetida | Se explica; no se manda nada |
+| MT-CA-8 | Link vencido, cancelado, ya usado o inventado | Mensaje claro, sin formulario |
+| MT-H7 | «¿Olvidaste tu contraseña?» en la pantalla de ingreso | La misma respuesta tenga cuenta o no |
+| MT-H7 | Link de recuperación: elegir una contraseña nueva | Entra; después se entra con la nueva |
+| MT-H7 | Link de recuperación vencido o usado | Lo dice; no cambia nada |
+
 ## E2E simulado — SEG-01 Revisión de lo que se guarda (`tests/e2e/test_sanidad_flows.py`, #53)
 
 | ID | Caso | Resultado esperado |
@@ -215,6 +239,17 @@ administrador; un usuario desactivado o de una empresa suspendida no ve nada; el
 super administrador ve todas las empresas, mira otra en modo lectura (sin poder
 escribir) y vuelve a la suya; sin login no se ven empresas ni miembros.
 
+**MT-1b** (`tests/sql/test_mt1b.sql`): solo un administrador (o el super
+administrador, en cualquier empresa) invita; el mail queda en minúsculas y vence a
+los 7 días; la app nunca lee el token; no se repite una invitación pendiente ni se
+invita a quien ya es usuario (de esta u otra empresa); el cupo cuenta solo
+activos y frena invitar, reenviar, aceptar y cualquier alta directa; el link
+muestra solo mail, empresa y estado; aceptar lo hace únicamente el servidor, con
+la cuenta del mail invitado, y un link usado, vencido o cancelado no sirve;
+«Reenviar» invalida el link anterior; la recuperación de contraseña sale solo
+para usuarios activos, 3 por hora como mucho; y pasado el límite diario de mails
+no se invita.
+
 ## E2E real — reglas de la base (Supabase)
 
 | ID | Área | Caso | Resultado esperado |
@@ -253,6 +288,8 @@ escribir) y vuelve a la suya; sin login no se ven empresas ni miembros.
 | LIVE-33 | Multiempresa | Un usuario de otra empresa busca y edita la obra, la bitácora y los proveedores de A | No los ve ni los modifica; B, de la empresa de A, sí los ve (MT-CA-1) |
 | LIVE-34 | Multiempresa | Sumarse a otra empresa, subir el cupo, hacerse super administrador o mirar otra empresa | Rechazado o sin efecto; sin login no se puede consultar ninguna empresa |
 | LIVE-35 | Multiempresa | Las herramientas del agente de otra empresa buscan la obra de A | No la encuentran (MT-CA-2) |
+| LIVE-36 | Invitaciones | El administrador invita; un usuario común lo intenta; alguien busca el token; otra empresa y sin login miran; un usuario intenta aceptar | Solo el administrador invita; el token nunca se lee; nadie más ve la invitación; sin login el link muestra solo su empresa; aceptar lo hace solo el servidor; cancelada, el link lo dice |
+| LIVE-37 | Invitaciones | Con el cupo lleno, invitar o sumar un miembro directo | Rechazado (MT-CA-6, D4) |
 | LIVE-32 | Ítems por unidad | Total que no es cantidad × precio, o unidad fuera de la lista, salteando la app | Rechazados; un cambio consistente sí se guarda (#55, F-03-CA-46) |
 
 ## Regresión diaria — toda la app contra Supabase (`tests/live/test_regresion_live.py`)

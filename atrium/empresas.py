@@ -8,7 +8,9 @@ Errors are ``EmpresasError`` with messages ready to show.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -102,3 +104,160 @@ def ver_empresa(client: Client, empresa_id: int) -> None:
         client.rpc("ver_empresa", {"empresa": int(empresa_id)}).execute()
     except Exception as exc:  # noqa: BLE001
         raise EmpresasError(f"No se pudo cambiar de empresa: {exc}") from exc
+
+
+# --------------------------------------------------------------------------- #
+# MT-1b · Invitaciones y contraseña
+# --------------------------------------------------------------------------- #
+# Who may invite, the cupo (D4) and «one empresa per user» (D1) are decided by the
+# database; mailing the link and creating the account are done by the server
+# functions in supabase/functions (invitar, aceptar, recuperar). This module only
+# validates what the user typed and turns every failure into a message.
+
+CLAVE_MINIMA = 8  # decided 6/12/2026
+CLAVE_MAXIMA = 72  # bytes (bcrypt)
+ROLES = {USUARIO: "Usuario", ADMIN: "Administrador"}
+_MAIL = re.compile(r"^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$")
+
+
+def _mensaje(exc: Exception) -> str:
+    """The text of a database or server-function error (ours are in Spanish)."""
+
+    mensaje = getattr(exc, "message", None) or str(exc)
+    return str(mensaje).strip() or "Error desconocido."
+
+
+def validar_mail(texto: Any) -> str:
+    mail = str(texto or "").strip().lower()
+    if not mail:
+        raise EmpresasError("Escribí el mail.")
+    if len(mail) > 254 or not _MAIL.match(mail):
+        raise EmpresasError("Ese mail no es válido.")
+    return mail
+
+
+def validar_clave(clave: Any, repetida: Any) -> str:
+    clave = str(clave or "")
+    if len(clave) < CLAVE_MINIMA:
+        raise EmpresasError(f"La contraseña tiene que tener al menos {CLAVE_MINIMA} caracteres.")
+    if len(clave.encode()) > CLAVE_MAXIMA:
+        raise EmpresasError(f"La contraseña puede tener como mucho {CLAVE_MAXIMA} caracteres.")
+    if clave != str(repetida or ""):
+        raise EmpresasError("Las dos contraseñas no coinciden.")
+    return clave
+
+
+def _funcion(client: Client, nombre: str, cuerpo: dict[str, Any]) -> dict[str, Any]:
+    """Call a server function; its {"error": …} answers come back as EmpresasError."""
+
+    try:
+        res = client.functions.invoke(nombre, {"body": cuerpo, "responseType": "json"})
+    except Exception as exc:  # noqa: BLE001 - FunctionsHttpError carries our message
+        if getattr(exc, "name", "") == "FunctionsHttpError":
+            raise EmpresasError(_mensaje(exc)) from exc
+        raise EmpresasError(f"No se pudo conectar con el servidor: {_mensaje(exc)}") from exc
+    return res if isinstance(res, dict) else {}
+
+
+def invitar(client: Client, email: Any, rol: str, empresa_id: int | None = None) -> dict[str, Any]:
+    """Invite ``email`` to the empresa (the caller's, or ``empresa_id`` for the super
+    administrador) and mail them the link (MT-H3, MT-H4)."""
+
+    if rol not in ROLES:
+        raise EmpresasError("Elegí el rol: Usuario o Administrador.")
+    cuerpo: dict[str, Any] = {"email": validar_mail(email), "rol": rol}
+    if empresa_id is not None:
+        cuerpo["empresa_id"] = int(empresa_id)
+    return _funcion(client, "invitar", cuerpo)
+
+
+def reenviar(client: Client, invitacion_id: int) -> dict[str, Any]:
+    """A new link, valid 7 more days (D8); the previous one stops working."""
+
+    return _funcion(client, "invitar", {"reenviar": int(invitacion_id)})
+
+
+def cancelar_invitacion(client: Client, invitacion_id: int) -> None:
+    try:
+        client.rpc("cancelar_invitacion", {"p_id": int(invitacion_id)}).execute()
+    except Exception as exc:  # noqa: BLE001
+        raise EmpresasError(_mensaje(exc)) from exc
+
+
+def estado_invitacion(fila: dict[str, Any], ahora: datetime | None = None) -> str:
+    """pendiente, vencida, aceptada or cancelada (vencida is computed, D8)."""
+
+    estado = fila.get("estado") or "pendiente"
+    if estado == "pendiente":
+        vence = datetime.fromisoformat(str(fila["vence"]).replace("Z", "+00:00"))
+        if vence < (ahora or datetime.now(UTC)):
+            return "vencida"
+    return estado
+
+
+def list_invitaciones(client: Client, empresa_id: int) -> list[dict[str, Any]]:
+    """The empresa's invitations, newest first (only administradores see them)."""
+
+    try:
+        res = (
+            client.table("invitaciones")
+            .select("id, email, rol, estado, vence, enviada_en, created_at")
+            .eq("empresa_id", int(empresa_id))
+            .order("created_at", desc=True)
+            .execute()
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise EmpresasError(f"No se pudieron leer las invitaciones: {_mensaje(exc)}") from exc
+    return list(res.data or [])
+
+
+def cupo(client: Client, empresa_id: int) -> tuple[int, int]:
+    """(cupo, usuarios activos) of the empresa (D4)."""
+
+    try:
+        filas = client.rpc("cupo_empresa", {"empresa": int(empresa_id)}).execute().data or []
+    except Exception as exc:  # noqa: BLE001
+        raise EmpresasError(f"No se pudo leer el cupo: {_mensaje(exc)}") from exc
+    if not filas:
+        raise EmpresasError("Solo un administrador de la empresa ve su equipo.")
+    return int(filas[0]["cupo"]), int(filas[0]["activos"])
+
+
+def ver_invitacion(client: Client, token: str) -> dict[str, Any] | None:
+    """Mail, empresa and state of the invitation a link belongs to (None: unknown link)."""
+
+    try:
+        filas = client.rpc("ver_invitacion", {"p_token": str(token)}).execute().data or []
+    except Exception as exc:  # noqa: BLE001
+        raise EmpresasError(f"No se pudo leer la invitación: {_mensaje(exc)}") from exc
+    return filas[0] if filas else None
+
+
+def aceptar_invitacion(client: Client, token: str, clave: Any, repetida: Any) -> dict[str, Any]:
+    """Choose a password and join the empresa (MT-H5). Returns {email, empresa}."""
+
+    clave = validar_clave(clave, repetida)
+    return _funcion(client, "aceptar", {"token": str(token), "password": clave})
+
+
+def pedir_recuperacion(client: Client, email: Any) -> str:
+    """«Olvidé mi contraseña»: the same answer whether the mail has an account or not."""
+
+    return str(_funcion(client, "recuperar", {"email": validar_mail(email)}).get("mensaje") or "")
+
+
+def cambiar_clave_con_enlace(client: Client, token_hash: str, clave: Any, repetida: Any) -> Any:
+    """Set a new password with the link of the recovery mail; leaves the user signed in."""
+
+    clave = validar_clave(clave, repetida)
+    try:
+        sesion = client.auth.verify_otp({"token_hash": str(token_hash), "type": "recovery"})
+    except Exception as exc:  # noqa: BLE001
+        raise EmpresasError(
+            "El link venció o ya se usó. Pedí uno nuevo con «¿Olvidaste tu contraseña?»."
+        ) from exc
+    try:
+        client.auth.update_user({"password": clave})
+    except Exception as exc:  # noqa: BLE001
+        raise EmpresasError(f"No se pudo guardar la contraseña: {_mensaje(exc)}") from exc
+    return getattr(sesion, "user", None)

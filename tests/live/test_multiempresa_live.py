@@ -3,6 +3,8 @@
 A and B are in one throwaway empresa; C is in another one.
 """
 
+import secrets
+
 import pytest
 from postgrest.exceptions import APIError
 
@@ -64,3 +66,67 @@ def test_live_35_el_agente_de_otra_empresa_no_ve_la_obra(users, obra_de_a):
     tools = {t.name: t for t in build_obra_tools(users.c.client, lambda: obra_de_a["id"], [])}
     respuesta = tools["ver_obra"].invoke({})
     assert obra_de_a["nombre"] not in respuesta
+
+
+def test_live_36_invitar_respeta_rol_cupo_y_empresa(users, admin, run_id):
+    """LIVE-36 (MT-1b): en la base real, el administrador invita; un usuario común no puede;
+    nadie lee el token; sin login el link muestra solo su empresa; y aceptar lo hace
+    únicamente el servidor."""
+
+    mail = f"e2e-invitado-{run_id}@atrium.test"
+    fila = (
+        users.a.client.rpc("crear_invitacion", {"p_email": mail, "p_rol": "usuario"})
+        .execute()
+        .data[0]
+    )
+    assert len(fila["token"]) == 64 and fila["email"] == mail
+
+    with pytest.raises(APIError):
+        users.b.client.rpc("crear_invitacion", {"p_email": f"x-{mail}"}).execute()
+    with pytest.raises(APIError):
+        users.a.client.table("invitaciones").select("token_hash").execute()
+    assert (
+        users.c.client.table("invitaciones").select("id").eq("id", fila["id"]).execute().data == []
+    )
+    assert (
+        users.b.client.table("invitaciones").select("id").eq("id", fila["id"]).execute().data == []
+    )
+
+    link = anon_client().rpc("ver_invitacion", {"p_token": fila["token"]}).execute().data
+    assert link == [{"email": mail, "empresa": f"{PREFIX} Empresa {run_id}", "estado": "pendiente"}]
+    with pytest.raises(APIError):
+        users.a.client.rpc(
+            "aceptar_invitacion", {"p_token": fila["token"], "p_user": users.a.id}
+        ).execute()
+
+    users.a.client.rpc("cancelar_invitacion", {"p_id": fila["id"]}).execute()
+    estado = anon_client().rpc("ver_invitacion", {"p_token": fila["token"]}).execute().data
+    assert estado[0]["estado"] == "cancelada"
+
+
+def test_live_37_cupo_lleno_no_se_invita(users, admin, run_id):
+    """LIVE-37 (MT-CA-6, D4): con todos los lugares ocupados la base no deja invitar, y
+    tampoco sumar un miembro por fuera de las invitaciones."""
+
+    admin.table("empresas").update({"cupo": 2}).eq("id", users.empresa).execute()  # A y B
+    try:
+        with pytest.raises(APIError, match="lugares"):
+            users.a.client.rpc(
+                "crear_invitacion", {"p_email": f"e2e-lleno-{run_id}@atrium.test"}
+            ).execute()
+        extra = admin.auth.admin.create_user(
+            {
+                "email": f"e2e-extra-{run_id}@atrium.test",
+                "password": secrets.token_urlsafe(18),
+                "email_confirm": True,
+            }
+        ).user
+        try:
+            with pytest.raises(APIError, match="cupo"):
+                admin.table("miembros").insert(
+                    {"user_id": extra.id, "empresa_id": users.empresa}
+                ).execute()
+        finally:
+            admin.auth.admin.delete_user(extra.id)
+    finally:
+        admin.table("empresas").update({"cupo": 10}).eq("id", users.empresa).execute()

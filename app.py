@@ -34,6 +34,8 @@ from pathlib import Path  # noqa: E402
 from langgraph.checkpoint.memory import MemorySaver  # noqa: E402
 from supabase import AuthApiError  # noqa: E402
 
+import cuenta_ui  # noqa: E402
+import equipo_ui  # noqa: E402
 import navegacion  # noqa: E402
 import obras_ui  # noqa: E402
 from agente_ui import load_history, render_agente  # noqa: E402
@@ -153,6 +155,12 @@ def require_login(supabase):
             revalidar_membresia(supabase)
         return st.session_state.user
 
+    # MT-1b: the link of an invitation or of «Olvidé mi contraseña».
+    if cuenta_ui.hay_enlace():
+        logo_centrado()
+        cuenta_ui.render_enlace(supabase)
+        st.stop()
+
     logo_centrado()
     titulo()
     st.caption("Ingresá con tu cuenta del equipo.")
@@ -180,6 +188,7 @@ def require_login(supabase):
         st.session_state.user = user
         st.rerun()
 
+    cuenta_ui.render_olvide_clave(supabase)
     st.stop()
 
 
@@ -333,7 +342,12 @@ pagina = navegacion.construir(
         navegacion.NUEVA: lambda: obras_ui.render_nueva_page(supabase, sin_obras),
         navegacion.RUBROS: lambda: render_rubros_page(supabase),
         navegacion.PROVEEDORES: lambda: render_proveedores_page(supabase, user),
-    },
+    }
+    | (
+        {navegacion.EQUIPO: lambda: equipo_ui.render_equipo_page(supabase)}
+        if st.session_state.membresia.es_admin or st.session_state.membresia.super_admin
+        else {}
+    ),
     por_defecto=navegacion.OBRA,
 )
 with st.sidebar:
