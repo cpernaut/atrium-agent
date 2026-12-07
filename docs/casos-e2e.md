@@ -138,7 +138,8 @@ escapado y errores de Resend).
 | ID | Caso | Resultado esperado |
 | --- | --- | --- |
 | F-05-CA-1 | Subir una foto del celular (con GPS) como Foto | Aparece en la galería con fecha y autor, reducida y sin metadatos |
-| F-05-CA-6, 7 | Elegir un PDF, un «PDF» que es un ejecutable y una foto a la vez | «2 archivos subidos.» y «No se subió «falso.pdf»: …» con el motivo |
+| F-05-CA-6 | Elegir un SVG o un DOCM (aun forzándolo), un PDF de más de 50 MB y un CSV que es HTML | SVG y DOCM no se pueden elegir; los otros se rechazan con su motivo; no se sube nada |
+| F-05-CA-7 | Elegir un PDF, un «PDF» que es un ejecutable y una foto a la vez | «2 archivos subidos.» y «No se subió «falso.pdf»: …» con el motivo |
 | F-05-CA-3 | Un PDF como Comprobante vinculado a un gasto | Figura en Documentos › Comprobante con el gasto al que pertenece |
 | F-05-CA-2 | Una foto vinculada a una nota de la bitácora | Se ve a qué nota pertenece |
 | F-05-CA-4 | Una cotización en Excel vinculada a un ítem del presupuesto | Se guarda con ese ítem, se ve a cuál pertenece y se descarga |

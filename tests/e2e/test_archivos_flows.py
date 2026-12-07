@@ -80,6 +80,42 @@ def test_f05_ca_1_subir_una_foto(e2e, obra):
     assert "20/11/2026 · caro@atrium.test" in texts(at)
 
 
+def test_f05_ca_6_lo_que_no_se_acepta_no_se_sube(e2e, obra):
+    """F-05-CA-6: un SVG o un DOCM no se pueden ni elegir, y un archivo de más de 50 MB
+    o uno cuyo contenido no coincide con su extensión se rechazan con su motivo; no se
+    sube nada."""
+
+    at = _abrir(e2e)
+    uploader = at.get("file_uploader")[0]
+    permitidas = set(uploader.proto.type)
+    assert ".svg" not in permitidas and ".docm" not in permitidas and ".html" not in permitidas
+    # Even if someone forces them past the browser, Streamlit refuses them.
+    uploader.set_value(
+        [
+            ("fachada.svg", b"<svg xmlns='http://www.w3.org/2000/svg'/>", "image/svg+xml"),
+            ("contrato.docm", office("docx", macros=True), "application/octet-stream"),
+        ]
+    )
+    forzado = at.run()
+    assert forzado.exception and "Invalid file extension" in forzado.exception[0].message
+    assert e2e.db.storage.objetos == {}
+
+    at = _subir(
+        _abrir(e2e),
+        [
+            ("plano enorme.pdf", PDF + b"\x00" * (50 * 1024 * 1024), "application/pdf"),
+            ("planilla.csv", b"<!DOCTYPE html><html><body>hola</body></html>", "text/csv"),
+        ],
+        tipo="Otro",
+    )
+
+    t = texts(at)
+    assert "No se subió «plano enorme.pdf»: pesa 50" in t and "el máximo es 50 MB." in t
+    assert "No se subió «planilla.csv»: su contenido no es un .csv de verdad." in t
+    assert "archivo subido" not in t and "archivos subidos" not in t
+    assert e2e.db.storage.objetos == {} and e2e.db.tables.get("archivos", []) == []
+
+
 def test_f05_ca_7_varios_a_la_vez_y_cuales_no(e2e, obra):
     """F-05-CA-7: se eligen varios archivos; se suben los que se puede y se dice
     cuáles no y por qué."""
