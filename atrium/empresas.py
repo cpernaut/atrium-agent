@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from atrium import sanidad
+
 if TYPE_CHECKING:
     from supabase import Client
 
@@ -305,3 +307,63 @@ def cambiar_rol(client: Client, user_id: str, rol: str) -> None:
     if rol not in ROLES:
         raise EmpresasError("Elegí el rol: Usuario o Administrador.")
     _cambio(client, "cambiar_rol_miembro", {"p_user": str(user_id), "p_rol": rol})
+
+
+# --------------------------------------------------------------------------- #
+# MT-1d · Panel de empresas (super administrador)
+# --------------------------------------------------------------------------- #
+CUPO_MINIMO, CUPO_MAXIMO = 1, 100
+
+
+def validar_empresa(nombre: Any, cupo: Any) -> tuple[str, int]:
+    """Clean name (#53) of 2 to 120 characters and a cupo of 1 to 100 users."""
+
+    limpio = sanidad.revisar(nombre, "el nombre", EmpresasError) or ""
+    if not 2 <= len(limpio) <= 120:
+        raise EmpresasError("El nombre tiene que tener entre 2 y 120 caracteres.")
+    try:
+        numero = int(cupo)
+    except (TypeError, ValueError):
+        raise EmpresasError("El cupo tiene que ser un número de usuarios.") from None
+    if not CUPO_MINIMO <= numero <= CUPO_MAXIMO:
+        raise EmpresasError(f"El cupo tiene que ser de {CUPO_MINIMO} a {CUPO_MAXIMO} usuarios.")
+    return limpio, numero
+
+
+def resumen_empresas(client: Client) -> list[dict[str, Any]]:
+    """Every empresa with cupo, active users, administradores and pending invitations
+    (only the super administrador gets rows)."""
+
+    try:
+        return list(client.rpc("empresas_resumen", {}).execute().data or [])
+    except Exception as exc:  # noqa: BLE001
+        raise EmpresasError(f"No se pudieron leer las empresas: {_mensaje(exc)}") from exc
+
+
+def crear_empresa(client: Client, nombre: Any, cupo: Any) -> int:
+    """MT-H2: a new empresa (with its 18 rubros and nobody in it yet)."""
+
+    limpio, numero = validar_empresa(nombre, cupo)
+    try:
+        return int(
+            client.rpc("crear_empresa", {"p_nombre": limpio, "p_cupo": numero}).execute().data
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise EmpresasError(_mensaje(exc)) from exc
+
+
+def editar_empresa(client: Client, empresa_id: int, nombre: Any, cupo: Any) -> None:
+    """A cupo below the active users is accepted: nobody is deactivated (D7)."""
+
+    limpio, numero = validar_empresa(nombre, cupo)
+    _cambio(
+        client, "editar_empresa", {"p_id": int(empresa_id), "p_nombre": limpio, "p_cupo": numero}
+    )
+
+
+def suspender_empresa(client: Client, empresa_id: int, suspendida: bool) -> None:
+    """Suspended: its users can't sign in until it is reactivated. Nothing is deleted."""
+
+    _cambio(
+        client, "suspender_empresa", {"p_id": int(empresa_id), "p_suspendida": bool(suspendida)}
+    )

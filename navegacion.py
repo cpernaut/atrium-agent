@@ -20,6 +20,7 @@ NUEVA = "nueva-obra"
 RUBROS = "rubros"
 PROVEEDORES = "proveedores"
 EQUIPO = "equipo"  # only for administradores (MT-1b)
+EMPRESAS = "empresas"  # only for the super administrador (MT-1d)
 
 ACTUAL = "pagina_actual"  # url_path of the screen on display (session state)
 
@@ -41,6 +42,7 @@ MENU = (
             (RUBROS, "Rubros", "🏷️"),
             (PROVEEDORES, "Proveedores", "🏢"),
             (EQUIPO, "Equipo", "👥"),
+            (EMPRESAS, "Empresas", "🗂️"),
         ),
     ),
 )

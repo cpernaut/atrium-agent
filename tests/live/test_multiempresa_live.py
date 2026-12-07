@@ -161,3 +161,39 @@ def test_live_38_panel_de_usuarios(users, admin, run_id):
 
     with pytest.raises(APIError, match="único administrador"):
         a.rpc("cambiar_rol_miembro", {"p_user": users.a.id, "p_rol": "usuario"}).execute()
+
+
+def test_live_39_solo_el_super_administrador_gestiona_empresas(users, admin, run_id):
+    """LIVE-39 (MT-1d): en la base real, ni un administrador de empresa ni alguien sin
+    login pueden ver, crear, editar ni suspender empresas."""
+
+    a = users.a.client
+    assert a.rpc("empresas_resumen", {}).execute().data == []
+    for funcion, params in (
+        ("crear_empresa", {"p_nombre": f"{PREFIX} Intrusa {run_id}", "p_cupo": 5}),
+        ("editar_empresa", {"p_id": users.empresa, "p_nombre": f"{PREFIX} Tomada", "p_cupo": 99}),
+        ("suspender_empresa", {"p_id": users.otra, "p_suspendida": True}),
+    ):
+        with pytest.raises(APIError):
+            a.rpc(funcion, params).execute()
+        with pytest.raises(APIError):
+            anon_client().rpc(funcion, params).execute()
+    with pytest.raises(APIError):
+        anon_client().rpc("empresas_resumen", {}).execute()
+
+    otra = (
+        admin.table("empresas")
+        .select("nombre, cupo, suspendida")
+        .eq("id", users.otra)
+        .execute()
+        .data[0]
+    )
+    assert not otra["suspendida"]
+    assert (
+        admin.table("empresas")
+        .select("id")
+        .eq("nombre", f"{PREFIX} Intrusa {run_id}")
+        .execute()
+        .data
+        == []
+    )

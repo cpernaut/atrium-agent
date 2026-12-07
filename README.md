@@ -87,8 +87,9 @@ streamlit run app.py
    `bitacora` + RLS). Se puede volver a correr sin problema.
 2. Multiempresa (MT-01): cada usuario ve solo los datos de su empresa. Al correr
    el esquema por primera vez, los datos y usuarios que ya existían quedan en la
-   empresa «Atrium Studio». La gente nueva entra por invitación y se gestiona
-   (desactivar, reactivar, cambiar el rol) en 👥 Equipo;
+   empresa «Atrium Studio». Las empresas se crean, editan y suspenden en
+   🗂️ Empresas (super administrador). La gente nueva entra por invitación y se
+   gestiona (desactivar, reactivar, cambiar el rol) en 👥 Equipo;
    también se puede sumar a mano: crearla en Authentication → Users y
    `insert into public.miembros (user_id, empresa_id, rol) values ('<id>', <empresa>, 'usuario');`
    El super administrador se carga solo por SQL, una vez que es miembro
