@@ -134,8 +134,8 @@ def test_live_37_cupo_lleno_no_se_invita(users, admin, run_id):
 
 def test_live_38_panel_de_usuarios(users, admin, run_id):
     """LIVE-38 (MT-1c): en la base real, el administrador ve a la gente de su empresa,
-    desactiva y reactiva a un usuario; un usuario común no ve ni toca nada; y el único
-    administrador no puede quitarse el rol."""
+    desactiva y reactiva a un usuario; un usuario común, otra empresa y alguien sin login
+    no ven ni tocan nada; y el único administrador no puede quitarse el rol."""
 
     a, b = users.a.client, users.b.client
     lista = {
@@ -144,6 +144,8 @@ def test_live_38_panel_de_usuarios(users, admin, run_id):
     assert users.b.email in lista and lista[users.a.email]["soy_yo"]
     assert b.rpc("usuarios_empresa", {"empresa": users.empresa}).execute().data == []
     assert a.rpc("usuarios_empresa", {"empresa": users.otra}).execute().data == []
+    with pytest.raises(APIError):  # sin login, ni los mails del equipo ni nada
+        anon_client().rpc("usuarios_empresa", {"empresa": users.empresa}).execute()
 
     with pytest.raises(APIError):
         b.rpc("desactivar_miembro", {"p_user": users.a.id}).execute()

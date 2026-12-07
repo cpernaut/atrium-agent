@@ -321,7 +321,7 @@ espera ya no puede gestionar a nadie.
 | LIVE-35 | Multiempresa | Las herramientas del agente de otra empresa buscan la obra de A | No la encuentran (MT-CA-2) |
 | LIVE-36 | Invitaciones | El administrador invita; un usuario común lo intenta; alguien busca el token; otra empresa y sin login miran; un usuario intenta aceptar | Solo el administrador invita; el token nunca se lee; nadie más ve la invitación; sin login el link muestra solo su empresa; aceptar lo hace solo el servidor; cancelada, el link lo dice |
 | LIVE-37 | Invitaciones | Con el cupo lleno, invitar o sumar un miembro directo | Rechazado (MT-CA-6, D4) |
-| LIVE-38 | Panel de usuarios | El administrador lista, desactiva y reactiva; un usuario común y otra empresa lo intentan; el único administrador se quita el rol | Solo el administrador ve y cambia a su gente; lo demás se rechaza (MT-H6, MT-CA-10, MT-CA-11) |
+| LIVE-38 | Panel de usuarios | El administrador lista, desactiva y reactiva; un usuario común, otra empresa y alguien sin login lo intentan; el único administrador se quita el rol | Solo el administrador ve y cambia a su gente; lo demás se rechaza (MT-H6, MT-CA-10, MT-CA-11) |
 | LIVE-32 | Ítems por unidad | Total que no es cantidad × precio, o unidad fuera de la lista, salteando la app | Rechazados; un cambio consistente sí se guarda (#55, F-03-CA-46) |
 
 ## Regresión diaria — toda la app contra Supabase (`tests/live/test_regresion_live.py`)
