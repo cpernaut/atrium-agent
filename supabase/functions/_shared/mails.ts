@@ -81,13 +81,21 @@ export async function enviarConResend(
   para: string,
   mail: Mail,
   fetcher: typeof fetch = fetch,
+  responderA = "",
 ): Promise<void> {
   let r: Response;
   try {
     r = await fetcher("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: remitente, to: [para], subject: mail.asunto, html: mail.html, text: mail.texto }),
+      body: JSON.stringify({
+        from: remitente,
+        to: [para],
+        subject: mail.asunto,
+        html: mail.html,
+        text: mail.texto,
+        ...(responderA ? { reply_to: responderA } : {}),
+      }),
       signal: AbortSignal.timeout(10_000),
     });
   } catch {

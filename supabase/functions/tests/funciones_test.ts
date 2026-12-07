@@ -265,9 +265,12 @@ Deno.test("Mails: Resend recibe remitente, destino y asunto; un error vuelve con
     return Promise.resolve(new Response(JSON.stringify({ id: "1" }), { status: 200 }));
   }) as unknown as typeof fetch;
   const mail = { asunto: "Hola", html: "<p>h</p>", texto: "h" };
-  await enviarConResend("re_x", "Atrium <a@b.test>", "c@d.test", mail, fetcher);
+  await enviarConResend("re_x", "Atrium <a@b.test>", "c@d.test", mail, fetcher, "info@b.test");
   assertEquals(enviado.to, ["c@d.test"]);
   assertEquals(enviado.subject, "Hola");
+  assertEquals(enviado.reply_to, "info@b.test"); // the sender has no mailbox: replies go here
+  await enviarConResend("re_x", "Atrium <a@b.test>", "c@d.test", mail, fetcher);
+  assert(!("reply_to" in enviado));
   const rechaza = (() =>
     Promise.resolve(
       new Response(JSON.stringify({ message: "domain not verified" }), { status: 403 }),

@@ -4,6 +4,8 @@
 /** Where the links in the mails point (the Streamlit app). */
 export const APP_URL_POR_DEFECTO = "https://atrium-agent.streamlit.app";
 export const REMITENTE_POR_DEFECTO = "Atrium Studio <invitaciones@atriumstudio.com.ar>";
+/** Replies to the mails go here (the sender address has no mailbox). */
+export const RESPONDER_A_POR_DEFECTO = "info@atriumstudio.com.ar";
 
 /** Minimum password length (decided 6/12/2026); 72 is bcrypt's maximum. */
 export const CLAVE_MINIMA = 8;
