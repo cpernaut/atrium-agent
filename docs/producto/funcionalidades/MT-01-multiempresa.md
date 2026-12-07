@@ -188,11 +188,15 @@ si estoy desactivado o mi empresa está suspendida.
 | --- | --- | --- |
 | MT-1a · Empresas y aislamiento | Hecha (#58) | Esquema: sección «MT-01 · Multiempresa» al principio de `supabase_schema.sql` (tablas `empresas`, `miembros`, `super_admins`, `super_admin_vista`; funciones `mi_empresa()`, `empresa_visible()`, `puede_escribir()`, `mi_membresia()`, `ver_empresa()`) y `empresa_id` en obras, rubros y proveedores. App: `atrium/empresas.py`, login y «Ver empresa» en `app.py`. Tests: `tests/sql/test_rls_mt01.sql`, `tests/e2e/test_multiempresa_flows.py`, `tests/test_empresas.py`, LIVE-33 a 35 |
 | MT-1b · Invitaciones y contraseña | Hecha (#58) | Esquema: sección «MT-1b» al final de `supabase_schema.sql` (tabla `invitaciones` con el token solo como hash, `envios_mail`; funciones `crear_invitacion()`, `renovar_invitacion()`, `cancelar_invitacion()`, `ver_invitacion()`, `revisar_invitacion()`, `aceptar_invitacion()`, `puede_recuperar()`, `cupo_empresa()`; el cupo lo controla un trigger en `miembros`). Servidor: `supabase/functions/` (`invitar`, `aceptar`, `recuperar`, mails por Resend). App: `atrium/empresas.py`, `equipo_ui.py` (👥 Equipo), `cuenta_ui.py` (links y «¿Olvidaste tu contraseña?»). Tests: `tests/sql/test_mt1b.sql`, `supabase/functions/tests/`, `tests/e2e/test_invitaciones_flows.py`, LIVE-36 y 37 |
-| MT-1c · Panel de usuarios | Pendiente | — |
+| MT-1c · Panel de usuarios | Hecha (#58) | Esquema: sección «MT-1c» al final de `supabase_schema.sql` (`usuarios_empresa()`, `desactivar_miembro()`, `reactivar_miembro()`, `cambiar_rol_miembro()`; cada cambio bloquea la fila de la empresa). App: `equipo_ui.py` (lista con filtros y acciones con confirmación) y `atrium/empresas.py`. Tests: `tests/sql/test_mt1c.sql`, `tests/sql/test_concurrencia_mt1c.sh`, `tests/e2e/test_panel_usuarios_flows.py`, LIVE-38 |
 | MT-1d · Panel de empresas | Pendiente | — |
 
-Mientras falten MT-1c y 1d, las empresas se dan de alta y se desactivan usuarios por
-SQL (README); la gente nueva ya entra por invitación.
+Mientras falte MT-1d, las empresas se dan de alta (y se les cambia el cupo) por SQL
+(README); la gente entra por invitación y se gestiona en 👥 Equipo.
+
+En MT-1c, además de lo que dice MT-H6: al super administrador no se lo desactiva
+ni se le quita el rol desde el panel (solo por SQL), así nadie lo deja afuera; y
+la regla del último administrador vale para cualquier cambio, no solo el propio.
 
 ### Cómo funciona MT-1b
 

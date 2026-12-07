@@ -130,3 +130,32 @@ def test_live_37_cupo_lleno_no_se_invita(users, admin, run_id):
             admin.auth.admin.delete_user(extra.id)
     finally:
         admin.table("empresas").update({"cupo": 10}).eq("id", users.empresa).execute()
+
+
+def test_live_38_panel_de_usuarios(users, admin, run_id):
+    """LIVE-38 (MT-1c): en la base real, el administrador ve a la gente de su empresa,
+    desactiva y reactiva a un usuario; un usuario común no ve ni toca nada; y el único
+    administrador no puede quitarse el rol."""
+
+    a, b = users.a.client, users.b.client
+    lista = {
+        u["email"]: u for u in a.rpc("usuarios_empresa", {"empresa": users.empresa}).execute().data
+    }
+    assert users.b.email in lista and lista[users.a.email]["soy_yo"]
+    assert b.rpc("usuarios_empresa", {"empresa": users.empresa}).execute().data == []
+    assert a.rpc("usuarios_empresa", {"empresa": users.otra}).execute().data == []
+
+    with pytest.raises(APIError):
+        b.rpc("desactivar_miembro", {"p_user": users.a.id}).execute()
+    with pytest.raises(APIError):
+        a.rpc("desactivar_miembro", {"p_user": users.c.id}).execute()  # otra empresa
+
+    a.rpc("desactivar_miembro", {"p_user": users.b.id}).execute()
+    estado = admin.table("miembros").select("activo").eq("user_id", users.b.id).execute().data
+    assert estado == [{"activo": False}]
+    a.rpc("reactivar_miembro", {"p_user": users.b.id}).execute()
+    estado = admin.table("miembros").select("activo").eq("user_id", users.b.id).execute().data
+    assert estado == [{"activo": True}]
+
+    with pytest.raises(APIError, match="único administrador"):
+        a.rpc("cambiar_rol_miembro", {"p_user": users.a.id, "p_rol": "usuario"}).execute()

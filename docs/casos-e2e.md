@@ -103,6 +103,22 @@ escapado y errores de Resend).
 | MT-H7 | Link de recuperación: elegir una contraseña nueva | Entra; después se entra con la nueva |
 | MT-H7 | Link de recuperación vencido o usado | Lo dice; no cambia nada |
 
+## E2E simulado — MT-1c Panel de usuarios (`tests/e2e/test_panel_usuarios_flows.py`, #58)
+
+| ID | Caso | Resultado esperado |
+| --- | --- | --- |
+| MT-H6 | El administrador abre 👥 Equipo | Ve a cada persona con rol, estado en palabras (Activo, Desactivado) y último ingreso, junto con las invitaciones pendientes |
+| MT-H6 | «Mostrar»: Activos, Desactivados, Pendientes | Cada filtro muestra solo lo suyo |
+| MT-H6 | «Desactivar», primero «Volver» y después confirmar | Explica qué pasa; con «Volver» no cambia nada; al confirmar queda desactivado |
+| MT-H6 | «Reactivar» con lugar | Queda activo de nuevo |
+| MT-CA-13 | «Reactivar» con el cupo lleno | El botón está deshabilitado |
+| MT-H6 | «Hacer administrador» y «Quitar administrador» | Cambia el rol, con confirmación |
+| MT-CA-10 | La base rechaza quitarle el rol al único administrador | Se explica el motivo y no cambia nada |
+| MT-H6 | Una administradora se quita el rol (habiendo otra) | 👥 Equipo desaparece de su menú enseguida |
+| MT-H6 | La fila del super administrador | Sin botones: solo se cambia por SQL |
+| MT-CA-11 | Un usuario que no es administrador | No ve el panel |
+| MT-H6 | Invitar desde el panel | Sigue andando («➕ Invitar usuario») |
+
 ## E2E simulado — SEG-01 Revisión de lo que se guarda (`tests/e2e/test_sanidad_flows.py`, #53)
 
 | ID | Caso | Resultado esperado |
@@ -254,6 +270,15 @@ Con dos conexiones a la vez (`tests/sql/test_concurrencia_mt1b.sh`): cancelar un
 invitación mientras se acepta espera y se rechaza, y dos mails simultáneos no pasan
 el límite diario ni el de 3 recuperaciones por hora.
 
+**MT-1c** (`tests/sql/test_mt1c.sql`): solo un administrador ve la lista de usuarios
+de su empresa (con sus mails) y la de ninguna otra; desactiva, reactiva y cambia
+roles, nunca del super administrador ni de otra empresa; un usuario común no puede
+nada de eso salteando la app; bajar el cupo no desactiva a nadie pero impide
+reactivar; el único administrador activo no se desactiva ni se quita el rol; y el
+super administrador gestiona cualquier empresa. Con dos conexiones
+(`tests/sql/test_concurrencia_mt1c.sh`): dos administradores que se quitan el rol
+a la vez no dejan a la empresa sin ninguno.
+
 ## E2E real — reglas de la base (Supabase)
 
 | ID | Área | Caso | Resultado esperado |
@@ -294,6 +319,7 @@ el límite diario ni el de 3 recuperaciones por hora.
 | LIVE-35 | Multiempresa | Las herramientas del agente de otra empresa buscan la obra de A | No la encuentran (MT-CA-2) |
 | LIVE-36 | Invitaciones | El administrador invita; un usuario común lo intenta; alguien busca el token; otra empresa y sin login miran; un usuario intenta aceptar | Solo el administrador invita; el token nunca se lee; nadie más ve la invitación; sin login el link muestra solo su empresa; aceptar lo hace solo el servidor; cancelada, el link lo dice |
 | LIVE-37 | Invitaciones | Con el cupo lleno, invitar o sumar un miembro directo | Rechazado (MT-CA-6, D4) |
+| LIVE-38 | Panel de usuarios | El administrador lista, desactiva y reactiva; un usuario común y otra empresa lo intentan; el único administrador se quita el rol | Solo el administrador ve y cambia a su gente; lo demás se rechaza (MT-H6, MT-CA-10, MT-CA-11) |
 | LIVE-32 | Ítems por unidad | Total que no es cantidad × precio, o unidad fuera de la lista, salteando la app | Rechazados; un cambio consistente sí se guarda (#55, F-03-CA-46) |
 
 ## Regresión diaria — toda la app contra Supabase (`tests/live/test_regresion_live.py`)
