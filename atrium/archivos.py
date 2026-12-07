@@ -133,11 +133,21 @@ def _contenido_coincide(ext: str, datos: bytes) -> bool:
     if ext == "dxf":
         inicio = datos[:4096]
         return inicio.startswith(b"AutoCAD Binary DXF") or (
-            b"\x00" not in inicio and b"SECTION" in inicio.upper()
+            b"\x00" not in inicio and b"SECTION" in inicio.upper() and not _parece_markup(inicio)
         )
     if ext == "csv":
-        return b"\x00" not in datos[:65536]
+        inicio = datos[:65536]
+        return b"\x00" not in inicio and not _parece_markup(inicio)
     return False
+
+
+# Markup a browser would run or render (HTML, SVG, XML): never a CSV or a DXF (R1).
+_MARCAS = (b"<!doctype", b"<html", b"<head", b"<body", b"<script", b"<svg", b"<?xml", b"<iframe")
+
+
+def _parece_markup(inicio: bytes) -> bool:
+    texto = inicio.lstrip(b"\xef\xbb\xbf \t\r\n").lower()
+    return texto.startswith(b"<") or any(marca in texto for marca in _MARCAS)
 
 
 # Where Office 97-2003 keeps a VBA project inside the OLE container (Word: «Macros»,

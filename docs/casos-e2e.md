@@ -150,7 +150,7 @@ escapado y errores de Resend).
 | D13 | La super administradora en 🗂️ Empresas | Ve «usado de espacio» por empresa y lo cambia como el cupo |
 | — | «Subir» sin elegir archivos | Explica qué falta |
 
-Los rechazos de contenido (SVG, DOCM, macros, más de 50 MB, contenido que no
+Los rechazos de contenido (SVG, DOCM, macros, HTML disfrazado de CSV, más de 50 MB, contenido que no
 coincide con la extensión; DOC y XLS reales con y sin macros, en
 `tests/archivos_reales/`) y la conversión de fotos (HEIC real, orientación,
 transparencia, sin EXIF) se prueban además archivo por archivo en
