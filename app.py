@@ -122,20 +122,35 @@ def get_graph(supabase, user):
 REVALIDAR_CADA_S = 60
 
 
+def revalidar_membresia(supabase) -> None:
+    """Reads the membership again; if the user was deactivated (or their empresa
+    suspended) signs them out and shows why on the login screen (MT-CA-9)."""
+
+    try:
+        st.session_state.membresia = empresas.entrar(supabase, registrar=False)
+        st.session_state.membresia_validada = time.time()
+    except empresas.EmpresasError as exc:
+        auth.sign_out(supabase)
+        st.session_state.clear()
+        st.session_state.aviso_salida = str(exc)
+        st.rerun(scope="app")
+
+
+@st.fragment(run_every=REVALIDAR_CADA_S)
+def vigilar_membresia(supabase) -> None:
+    """Runs by itself every minute, even if the user does nothing, so the data on
+    screen of someone just deactivated does not stay visible."""
+
+    if time.time() - st.session_state.get("membresia_validada", 0.0) >= REVALIDAR_CADA_S - 1:
+        revalidar_membresia(supabase)
+
+
 def require_login(supabase):
     if st.session_state.get("user"):
-        # Sessions from before MT-01 have no membership yet; open ones re-check it
-        # every minute, so a deactivated user (or suspended empresa) is signed out.
-        ultima = st.session_state.get("membresia_validada", 0.0)
-        if not st.session_state.get("membresia") or time.time() - ultima > REVALIDAR_CADA_S:
-            try:
-                st.session_state.membresia = empresas.entrar(supabase, registrar=False)
-                st.session_state.membresia_validada = time.time()
-            except empresas.EmpresasError as exc:
-                auth.sign_out(supabase)
-                st.session_state.clear()
-                st.session_state.aviso_salida = str(exc)
-                st.rerun()
+        # Sessions from before MT-01 have no membership yet; open ones are watched
+        # by vigilar_membresia.
+        if not st.session_state.get("membresia"):
+            revalidar_membresia(supabase)
         return st.session_state.user
 
     logo_centrado()
@@ -290,6 +305,7 @@ def _has_openai_key() -> bool:
 # --------------------------------------------------------------------------- #
 supabase = get_supabase()
 user = require_login(supabase)
+vigilar_membresia(supabase)
 graph = get_graph(supabase, user)
 
 # The history is loaded until it is in the session, and the thread id is set

@@ -73,6 +73,7 @@ resultado esperado verificable.
 | --- | --- | --- |
 | MT-H7 | Entrar | El menú muestra «🏢» y el nombre de la empresa |
 | MT-CA-9 | Entrar con un usuario desactivado o de una empresa suspendida | No entra: ve el motivo y se cierra la sesión |
+| MT-CA-9 | Con la app abierta, desactivan al usuario y pasa un minuto sin que toque nada | La app se revisa sola cada minuto: se cierra la sesión y ve el motivo |
 | MT-H1 | Entrar con una cuenta sin empresa | No entra: se le pide una invitación |
 | MT-CA-12 | La super administradora elige otra empresa en «Ver empresa» | Aviso «Modo lectura: estás viendo …»; al volver a la suya, desaparece |
 | MT-H2 | Usuario que no es super administrador | No tiene «Ver empresa» |

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import streamlit as st
+
 from tests.e2e.conftest import texts
 
 
@@ -25,9 +27,30 @@ def test_mt_ca_9_desactivado_no_entra(e2e):
     assert "user" not in at.session_state
 
 
+def test_mt_ca_9_la_sesion_se_revisa_sola_cada_minuto(e2e, monkeypatch):
+    """MT-CA-9: con la app abierta y sin tocar nada, cada minuto se vuelve a revisar
+    que el usuario siga activo (la pantalla se actualiza sola)."""
+
+    intervalos = {}
+    real = st.fragment
+
+    def registrar(func=None, *, run_every=None, **kwargs):
+        def decorar(f):
+            intervalos[f.__name__] = run_every
+            return real(f, run_every=run_every, **kwargs)
+
+        return decorar if func is None else decorar(func)
+
+    monkeypatch.setattr(st, "fragment", registrar)
+    at = e2e.login()
+
+    assert not at.exception
+    assert intervalos.get("vigilar_membresia") == 60
+
+
 def test_mt_ca_9_desactivado_con_la_sesion_abierta_sale(e2e):
-    """MT-CA-9: si desactivan a un usuario mientras usa la app, al minuto se cierra su
-    sesión y ve el motivo en la pantalla de ingreso."""
+    """MT-CA-9: si desactivan a un usuario mientras usa la app, en la revisión del
+    minuto siguiente se cierra su sesión y ve el motivo en la pantalla de ingreso."""
 
     at = e2e.login()
     assert "user" in at.session_state

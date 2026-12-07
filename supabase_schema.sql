@@ -1284,13 +1284,24 @@ $$;
 revoke execute on function public.ver_empresa(bigint) from public, anon;
 grant execute on function public.ver_empresa(bigint) to authenticated;
 
--- Migración (una sola vez): los usuarios que ya existían, antes de que hubiera
--- miembros, pasan a Atrium Studio. Después solo se entra por invitación, así
--- volver a correr este archivo nunca suma a nadie a Atrium Studio.
+-- Migraciones que corren una sola vez: quedan anotadas acá (sin acceso para la app).
+create table if not exists public.migraciones (
+    nombre     text primary key,
+    aplicada   timestamptz not null default now()
+);
+alter table public.migraciones enable row level security;
+revoke all on public.migraciones from anon, authenticated;
+
+-- Migración (una sola vez): los usuarios que ya existían pasan a Atrium Studio.
+-- Queda anotada, así volver a correr este archivo nunca suma a nadie después
+-- (ni en una instalación nueva, que la anota sin usuarios: solo se entra por
+-- invitación).
 insert into public.miembros (user_id, empresa_id, rol)
 select u.id, (select min(id) from public.empresas), 'usuario'
   from auth.users u
- where not exists (select 1 from public.miembros);
+ where not exists (select 1 from public.migraciones where nombre = 'mt01_miembros')
+   and not exists (select 1 from public.miembros m where m.user_id = u.id);
+insert into public.migraciones (nombre) values ('mt01_miembros') on conflict do nothing;
 
 -- TRUNCATE, REFERENCES y TRIGGER no pasan por RLS: ningún cliente los necesita
 -- (Supabase los otorga por defecto a anon y authenticated en cada tabla nueva).

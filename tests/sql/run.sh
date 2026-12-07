@@ -45,10 +45,20 @@ echo "OK  actualización desde el esquema anterior a #35, con datos, dos veces s
 # Instalación desde cero (proyecto nuevo), también dos veces.
 "${PSQL[@]}" -d postgres -c "drop database if exists ${DB}_nuevo" -c "create database ${DB}_nuevo encoding 'UTF8' lc_collate 'C.UTF-8' lc_ctype 'C.UTF-8' template template0" >/dev/null 2>&1
 "${PSQL[@]}" -d "${DB}_nuevo" -f tests/sql/supabase_stub.sql >/dev/null
+# Proyecto nuevo de verdad: todavía sin usuarios.
+"${PSQL[@]}" -d "${DB}_nuevo" -c "delete from auth.users" >/dev/null
 "${PSQL[@]}" -d "${DB}_nuevo" -f supabase_schema.sql 2>/dev/null
+# MT-01: un usuario creado después de instalar no queda en ninguna empresa al volver a correrlo.
+"${PSQL[@]}" -d "${DB}_nuevo" -c "insert into auth.users values ('00000000-0000-0000-0000-0000000000f1', 'nuevo@atrium.test')" >/dev/null
 "${PSQL[@]}" -d "${DB}_nuevo" -f supabase_schema.sql 2>/dev/null
-"${PSQL[@]}" -d postgres -c "drop database ${DB}_nuevo" >/dev/null
 echo "OK  instalación desde cero, dos veces sin errores"
+if [ "$("${PSQL[@]}" -d "${DB}_nuevo" -At -c "select count(*) from public.miembros where user_id = '00000000-0000-0000-0000-0000000000f1'")" = 0 ]; then
+  echo "OK  MT-01: volver a correr el esquema no suma a Atrium Studio a un usuario sin invitación"
+else
+  echo "FALLÓ: MT-01: volver a correr el esquema sumó a Atrium Studio a un usuario sin invitación"
+  exit 1
+fi
+"${PSQL[@]}" -d postgres -c "drop database ${DB}_nuevo" >/dev/null
 "${PSQL[@]}" -d "$DB" -At -f tests/sql/test_rls_f03.sql 2>&1 | grep -E "OK|FALL|ERROR" | sed 's/^.*NOTICE:  //'
 tests/sql/test_concurrencia.sh "$DB"
 # MT-01: después de todo lo anterior, porque suma una segunda empresa.
