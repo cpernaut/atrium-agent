@@ -44,7 +44,8 @@ def test_live_40_archivos_solo_para_el_equipo(users, obra_de_a):
     # Otra empresa y alguien sin login: no ven la fila ni el archivo.
     assert c.table("archivos").select("id").eq("id", fila["id"]).execute().data == []
     anon = anon_client()
-    assert anon.table("archivos").select("id").eq("id", fila["id"]).execute().data == []
+    with pytest.raises(APIError, match="permission denied"):  # sin login: ni la tabla
+        anon.table("archivos").select("id").eq("id", fila["id"]).execute()
     for intruso in (c, anon):
         with pytest.raises(Exception):  # noqa: B017 — storage3 raises its own error types
             intruso.storage.from_(archivos.BUCKET).create_signed_url(fila["ruta"], 60)
