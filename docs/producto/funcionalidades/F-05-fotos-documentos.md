@@ -1,6 +1,6 @@
 # F-05 · Fotos y documentos
 
-**Estado:** Borrador (D1, D2, D5 a D8 decididas el 30/10/2026; faltan D3, D4 y D9 a D12)
+**Estado:** Borrador (D1 a D3 y D5 a D8 decididas; faltan D4 y D9 a D12)
 **Prioridad:** Alta
 **Depende de:** F-02 (obras y bitácora), F-03 (gastos e ítems del presupuesto) · Issue: #22
 
@@ -172,7 +172,7 @@ gasto de hierro?».
 |---|---|---|---|
 | D1 | ¿Tamaño máximo por archivo? | 50 MB | ✅ 50 MB (30/10/2026) |
 | D2 | ¿Calidad de las fotos guardadas? | 1600 px del lado largo, JPEG al 80 % | ✅ Así (30/10/2026) |
-| D3 | ¿El agente recibe fotos por chat («guardá esta foto de la platea»)? | Más adelante; primero las pantallas | ⏳ |
+| D3 | ¿El agente recibe fotos por chat («guardá esta foto de la platea»)? | Más adelante; primero las pantallas | ✅ Más adelante; primero las pantallas (6/12/2026) |
 | D4 | ¿Espacio? (Supabase gratis trae 1 GB) | Arrancar en el plan gratis y mostrar el espacio usado en 📁 Archivos; pasar a Pro (USD 25/mes) si hace falta | ⏳ |
 | D5 | ¿Cómo se ven los archivos? | Fotos en la app, PDF en pestaña nueva, el resto se descarga | ✅ Así (30/10/2026) |
 | D6 | ¿Dónde se guardan? | Supabase Storage | ✅ Supabase Storage (30/10/2026) |
