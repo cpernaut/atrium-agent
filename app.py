@@ -148,18 +148,22 @@ def vigilar_membresia(supabase) -> None:
 
 
 def require_login(supabase):
+    # MT-1b: the link of an invitation or of «Olvidé mi contraseña» is for another
+    # (or the same) account choosing a password: an open session is closed first.
+    if cuenta_ui.hay_enlace():
+        if st.session_state.get("user"):
+            auth.sign_out(supabase)
+            st.session_state.clear()
+        logo_centrado()
+        cuenta_ui.render_enlace(supabase)
+        st.stop()
+
     if st.session_state.get("user"):
         # Sessions from before MT-01 have no membership yet; open ones are watched
         # by vigilar_membresia.
         if not st.session_state.get("membresia"):
             revalidar_membresia(supabase)
         return st.session_state.user
-
-    # MT-1b: the link of an invitation or of «Olvidé mi contraseña».
-    if cuenta_ui.hay_enlace():
-        logo_centrado()
-        cuenta_ui.render_enlace(supabase)
-        st.stop()
 
     logo_centrado()
     titulo()

@@ -96,6 +96,7 @@ escapado y errores de Resend).
 | MT-H4 | Una invitación sin aceptar después de 7 días | Figura «Invitación vencida», con «Reenviar» |
 | MT-H3 | La super administradora elige otra empresa e invita a su administrador | La invitación sale para esa empresa |
 | MT-H5 | Abrir el link, elegir contraseña | Muestra empresa y mail; al guardar entra directo y el link sale de la barra |
+| MT-H5, MT-H7 | Abrir el link de una invitación o de recuperación con otra sesión abierta en ese navegador | Se cierra esa sesión y se ve «Elegí tu contraseña» |
 | MT-H5 | Contraseña de menos de 8 caracteres o distinta de la repetida | Se explica; no se manda nada |
 | MT-CA-8 | Link vencido, cancelado, ya usado o inventado | Mensaje claro, sin formulario |
 | MT-H7 | «¿Olvidaste tu contraseña?» en la pantalla de ingreso | La misma respuesta tenga cuenta o no |

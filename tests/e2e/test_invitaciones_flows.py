@@ -229,6 +229,37 @@ def test_mt_h5_aceptar_la_invitacion_y_entrar(e2e, servidor):
     assert "invitacion_clave" not in at.session_state
 
 
+def test_mt_h5_el_link_con_otra_sesion_abierta(e2e, servidor):
+    """MT-H5: si en ese navegador ya había alguien adentro, abrir el link de la
+    invitación cierra esa sesión y muestra «Elegí tu contraseña»."""
+
+    at = e2e.login()
+    assert "user" in at.session_state
+    at.query_params["invitacion"] = "tok-ana"
+    at = at.run()
+
+    assert at.title[0].value == "Elegí tu contraseña"
+    assert "user" not in at.session_state
+    assert servidor.auth.signed_out == 1
+
+
+def test_mt_h7_el_link_de_recuperacion_con_otra_sesion_abierta(e2e, servidor):
+    """MT-H7: el link de recuperación también funciona con una sesión abierta en ese
+    navegador: la cierra y deja elegir la contraseña nueva."""
+
+    at = e2e.login()
+    servidor.auth.recuperaciones["h4sh"] = "caro@atrium.test"
+    at.query_params["recuperar"] = "h4sh"
+    at = at.run()
+    assert at.title[0].value == "Elegí una contraseña nueva"
+    at.text_input(key="recuperar_clave").input("mi clave nueva")
+    at.text_input(key="recuperar_repetida").input("mi clave nueva")
+    at = click(at, "Guardar contraseña y entrar")
+
+    assert at.session_state["user"].email == "caro@atrium.test"
+    assert servidor.auth.users["caro@atrium.test"] == "mi clave nueva"
+
+
 def test_mt_h5_contrasena_corta_o_distinta(e2e, servidor):
     """MT-H5: una contraseña de menos de 8 caracteres o que no coincide con la repetida
     no se manda, y se explica por qué."""
