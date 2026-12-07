@@ -98,8 +98,12 @@ X MB de Y MB». Los archivados siguen ocupando espacio (no se borra nada).
 - **R3. Fotos:** se reducen a 1600 px del lado largo, JPEG al 80 % (D2), y se les
   quita la ubicación GPS y el resto de los metadatos (D10). Las HEIC del iPhone se
   convierten a JPEG (D12).
-- **R4. Subida atómica:** si falla la subida a Storage no queda una fila en
-  `archivos`; si falla la fila, se intenta borrar el objeto subido y se avisa.
+- **R4. Subida en dos pasos:** primero se registra la fila (`subiendo`), después
+  se sube el archivo y recién entonces queda `listo`. Si falla la subida, la fila
+  queda `fallido`: no se muestra en ninguna lista ni ocupa espacio. La subida tiene
+  una hora; vencida, Storage no la acepta ni se puede confirmar, y lo que haya
+  llegado a Storage sigue contando para el espacio (abandonar subidas no libera
+  lugar).
 - **R5. Archivar:** deja de verse en galerías y listas; sigue en la base y en
   Storage, y se puede restaurar desde «Mostrar archivados».
 - **R6. Privacidad:** nunca hay URLs públicas; siempre firmadas y de corta
@@ -161,8 +165,9 @@ gasto de hierro?».
   se suben todos y se informa cuáles no y por qué.
 - **F-05-CA-8** — *Dado* un archivo *cuando* lo archivo (con confirmación)
   *entonces* deja de verse, sigue en la base y en Storage, y se puede restaurar.
-- **F-05-CA-9** — *Dado* que falla la subida a Storage *cuando* subo *entonces* no
-  queda una fila en `archivos` y veo un error.
+- **F-05-CA-9** — *Dado* que falla la subida a Storage *cuando* subo *entonces*
+  veo un error y el archivo no aparece en ninguna lista ni ocupa espacio (su fila
+  queda registrada como `fallido`).
 - **F-05-CA-10** — *Dado* un nombre de archivo con Markdown o una orden para el
   agente *cuando* lo subo *entonces* se limpia o se rechaza (SEG-01) y nunca se
   interpreta al mostrarlo.
@@ -180,8 +185,8 @@ Se hace en dos PR, para que cada uno se pueda revisar:
   esquema), pestaña **Archivos** de la obra (subir uno o varios, filtrar, ver,
   abrir, descargar, archivar y restaurar), fotos reducidas, sin metadatos y HEIC
   convertido a JPEG, espacio por empresa en 🗂️ Empresas (D13). Cubre F-05-CA-1, 5,
-  6, 7, 8, 9 y 10, y el vínculo con nota, gasto o ítem al subir (CA-2, CA-3 desde
-  la pestaña). Código: `atrium/archivos.py`, `archivos_ui.py`.
+  4, 5, 6, 7, 8, 9 y 10 desde la pestaña, y el vínculo con nota, gasto o ítem al
+  subir (CA-2, CA-3 y CA-4). Código: `atrium/archivos.py`, `archivos_ui.py`.
 - **F-05b** — 📎 con miniaturas debajo de cada nota, gasto e ítem (CA-2, CA-3 y
   CA-4 completos) y la herramienta del agente `listar_archivos` (CA-11).
 
@@ -189,7 +194,8 @@ Cómo se sube (R6): la app registra la fila (`estado = subiendo`), sube el archi
 a `{empresa_id}/{obra_id}/{uuid}.{ext}` y la marca `listo`; la base solo acepta
 `listo` si el objeto existe en Storage con el tamaño registrado, y Storage solo
 acepta una ruta registrada por la misma persona. Una subida que falla queda
-`fallido` y nunca se muestra ni cuenta para el espacio.
+`fallido` y nunca se muestra ni cuenta para el espacio. La subida tiene una hora: después
+Storage no la acepta ni se confirma, y lo que llegó a Storage sigue contando.
 
 ## Decisiones
 

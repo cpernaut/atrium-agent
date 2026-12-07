@@ -173,6 +173,26 @@ select pg_temp.ok(true, 'D13: lo que falló no ocupa espacio');
 reset role;
 update public.empresas set espacio_mb = 500 where id = :atrium;
 
+-- Revisión PR #67: una subida vencida no se sube ni se confirma, y lo que llegó a
+-- Storage sigue ocupando espacio aunque nunca se haya confirmado.
+select pg_temp.como('authenticated', '00000000-0000-0000-0000-00000000000a');
+select gen_random_uuid() as u4, gen_random_uuid() as u5 \gset
+select pg_temp.alta(:obra, :atrium || '/' || :obra || '/' || :'u4' || '.pdf', 'pdf', 1048576) as a4 \gset
+select pg_temp.alta(:obra, :atrium || '/' || :obra || '/' || :'u5' || '.pdf', 'pdf', 1048576) as a5 \gset
+insert into storage.objects (bucket_id, name, metadata)
+  values ('archivos-obra', :atrium || '/' || :obra || '/' || :'u4' || '.pdf', '{"size": 1048576}');
+select usado_bytes as antes from public.espacio_archivos() \gset
+reset role;
+update public.archivos set created_at = now() - interval '2 hours' where id in (:a4, :a5);
+select pg_temp.como('authenticated', '00000000-0000-0000-0000-00000000000a');
+select pg_temp.falla(format($q$insert into storage.objects (bucket_id, name) values ('archivos-obra', %L)$q$,
+                            :atrium || '/' || :obra || '/' || :'u5' || '.pdf'), '42501');
+select pg_temp.falla(format('update public.archivos set estado = ''listo'' where id = %s', :a4), '23514');
+select pg_temp.ok(
+  (select usado_bytes from public.espacio_archivos()) = :antes - 1048576,
+  'Revisión #67: vencida la hora no se sube ni se confirma; lo que llegó a Storage sigue contando y solo se libera lo que nunca llegó');
+reset role;
+
 -- ----- 🗂️ Empresas: el espacio lo fija el super administrador -----
 select pg_temp.como('authenticated', '00000000-0000-0000-0000-00000000000e');
 select public.editar_empresa(:atrium, 'Atrium Studio', 10, 2000);

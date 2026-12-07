@@ -2141,10 +2141,19 @@ stable
 security definer
 set search_path = ''
 as $$
-    select coalesce(sum(a.tamano_bytes), 0)::bigint
-      from public.archivos a join public.obras o on o.id = a.obra_id
+    -- Todo objeto que está en Storage cuenta, en cualquier estado (también uno que se
+    -- subió y nunca se confirmó): así abandonar subidas no libera espacio. Una subida
+    -- en curso reserva su tamaño mientras su ventana (una hora) sigue abierta.
+    select coalesce(sum(case
+             when s.tamano is not null then greatest(s.tamano, a.tamano_bytes)
+             when a.estado = 'subiendo' and a.created_at > now() - interval '1 hour' then a.tamano_bytes
+             else 0 end), 0)::bigint
+      from public.archivos a
+      join public.obras o on o.id = a.obra_id
+      left join lateral (select coalesce((so.metadata ->> 'size')::bigint, 0) as tamano
+                           from storage.objects so
+                          where so.bucket_id = 'archivos-obra' and so.name = a.ruta) s on true
      where o.empresa_id = empresa
-       and (a.estado = 'listo' or (a.estado = 'subiendo' and a.created_at > now() - interval '1 hour'))
 $$;
 revoke execute on function public.espacio_usado_empresa(bigint) from public, anon, authenticated;
 
@@ -2246,6 +2255,9 @@ begin
     if old.creado_por is distinct from (select auth.uid()) then
       raise exception 'Solo quien sube el archivo lo confirma.' using errcode = '42501';
     end if;
+    if new.estado = 'listo' and old.created_at <= now() - interval '1 hour' then
+      raise exception 'La subida venció: volvé a subir el archivo.' using errcode = '23514';
+    end if;
     if new.estado = 'listo' then
       select coalesce((o.metadata ->> 'size')::bigint, old.tamano_bytes) into v_tamano
         from storage.objects o where o.bucket_id = 'archivos-obra' and o.name = old.ruta;
@@ -2304,6 +2316,7 @@ set search_path = ''
 as $$
     select exists (select 1 from public.archivos a
                     where a.ruta = archivo_subible.ruta and a.estado = 'subiendo'
+                      and a.created_at > now() - interval '1 hour'
                       and a.creado_por = (select auth.uid()) and public.obra_editable(a.obra_id))
 $$;
 revoke execute on function public.archivo_legible(text), public.archivo_subible(text) from public, anon;

@@ -141,9 +141,10 @@ escapado y errores de Resend).
 | F-05-CA-6, 7 | Elegir un PDF, un «PDF» que es un ejecutable y una foto a la vez | «2 archivos subidos.» y «No se subió «falso.pdf»: …» con el motivo |
 | F-05-CA-3 | Un PDF como Comprobante vinculado a un gasto | Figura en Documentos › Comprobante con el gasto al que pertenece |
 | F-05-CA-2 | Una foto vinculada a una nota de la bitácora | Se ve a qué nota pertenece |
+| F-05-CA-4 | Una cotización en Excel vinculada a un ítem del presupuesto | Se guarda con ese ítem, se ve a cuál pertenece y se descarga |
 | F-05-CA-5 | Un plano en PDF y otro en DWG | El PDF se abre en una pestaña nueva; el DWG se descarga |
 | F-05-CA-8 | Archivar (con confirmación) y restaurar | Deja de verse, sigue guardado y vuelve |
-| F-05-CA-9 | Falla la subida a Storage | Se avisa y no aparece ningún archivo |
+| F-05-CA-9 | Falla la subida a Storage | Se avisa; el archivo no aparece ni ocupa espacio (queda `fallido`) |
 | F-05-CA-10 | Un nombre de archivo con Markdown | Se muestra como texto, sin links |
 | D13 | Abrir la pestaña Archivos | «Usaste X de Y del espacio de la empresa.» |
 | D13 | La super administradora en 🗂️ Empresas | Ve «usado de espacio» por empresa y lo cambia como el cupo |
@@ -330,7 +331,9 @@ a Storage una ruta registrada antes por la misma persona, y no se pisa un objeto
 `empresa/obra/uuid.ext` de esa obra; el vínculo es uno solo y de la misma obra (no
 anulado); tipo, extensión y tamaño dentro de la lista; nombre y descripción
 limpios (SEG-01); el autor lo pone la base; al pasar el espacio de la empresa se
-rechaza con su motivo; y solo el super administrador cambia el espacio.
+rechaza con su motivo; una subida vencida (más de una hora) no se sube ni se
+confirma, y lo que llegó a Storage sigue contando aunque no se confirme; y solo el
+super administrador cambia el espacio.
 
 ## E2E real — reglas de la base (Supabase)
 

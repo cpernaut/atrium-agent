@@ -10,7 +10,7 @@ from PIL import Image
 
 from atrium import finanzas, obras
 from tests.e2e.conftest import texts
-from tests.test_archivos import DWG, PDF, foto
+from tests.test_archivos import DWG, PDF, foto, office
 from ui_utils import texto_seguro
 
 ARCHIVOS = 3  # «Archivos» tab in 🏗️ Obra activa
@@ -45,7 +45,11 @@ def _subir(at, archivos, tipo="Foto", vinculo="La obra", elegido=None):
     at.radio(key="archivos_vinculo").set_value(vinculo)
     at = at.run()
     if elegido is not None:
-        clave = {"Nota de bitácora": "bitacora_id", "Gasto": "gasto_id"}[vinculo]
+        clave = {
+            "Nota de bitácora": "bitacora_id",
+            "Gasto": "gasto_id",
+            "Ítem del presupuesto": "presupuesto_item_id",
+        }[vinculo]
         at.selectbox(key=f"archivos_vinculo_{clave}").set_value(elegido)
     return at.button(key="archivos_subir").click().run()
 
@@ -125,6 +129,24 @@ def test_f05_ca_2_foto_vinculada_a_una_nota(e2e, obra):
 
     assert e2e.db.tables["archivos"][0]["bitacora_id"] == nota_id
     assert "Hormigonado de la platea" in texts(at)
+
+
+def test_f05_ca_4_cotizacion_vinculada_a_un_item(e2e, obra):
+    """F-05-CA-4: una cotización en Excel se vincula a un ítem del presupuesto, se
+    guarda con ese ítem y se descarga."""
+
+    item_id = e2e.db.tables["presupuesto_items"][0]["id"]
+    excel = ("Cotización platea.xlsx", office("xlsx"), "application/vnd.ms-excel")
+    at = _subir(
+        _abrir(e2e), excel, tipo="Cotización", vinculo="Ítem del presupuesto", elegido=item_id
+    )
+
+    fila = e2e.db.tables["archivos"][0]
+    assert fila["presupuesto_item_id"] == item_id and fila["tipo"] == "Cotización"
+    assert fila["gasto_id"] is None and fila["bitacora_id"] is None
+    t = texts(at)
+    assert "**Cotización**" in t and "→ Ítem: Platea" in t
+    assert "Descargar" in _enlaces(at)
 
 
 def test_f05_ca_5_pdf_se_abre_y_dwg_se_descarga(e2e, obra):
