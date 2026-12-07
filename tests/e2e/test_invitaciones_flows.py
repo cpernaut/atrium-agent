@@ -165,7 +165,7 @@ def test_mt_h4_reenviar_y_cancelar(e2e, servidor):
 
     assert ("cancelar_invitacion", {"p_id": iid}) in servidor.rpc_calls
     assert "Invitación a ana@estudio.test cancelada." in texts(at)
-    assert "No hay invitaciones pendientes." in texts(at)
+    assert "**ana@estudio.test** ·" not in texts(at)  # ya no figura en la lista
 
 
 def test_mt_h4_una_invitacion_vencida_se_ve_como_vencida(e2e, servidor):

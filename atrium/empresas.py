@@ -261,3 +261,47 @@ def cambiar_clave_con_enlace(client: Client, token_hash: str, clave: Any, repeti
     except Exception as exc:  # noqa: BLE001
         raise EmpresasError(f"No se pudo guardar la contraseña: {_mensaje(exc)}") from exc
     return getattr(sesion, "user", None)
+
+
+# --------------------------------------------------------------------------- #
+# MT-1c · Panel de usuarios
+# --------------------------------------------------------------------------- #
+# The database decides who may change whom: only administradores of the empresa
+# (or the super administrador), never the super administrador himself, and the
+# empresa always keeps one active administrador (MT-CA-10).
+
+
+def list_usuarios(client: Client, empresa_id: int) -> list[dict[str, Any]]:
+    """The empresa's people: user_id, email, rol, activo, ultimo_ingreso,
+    super_admin, soy_yo (only administradores get rows)."""
+
+    try:
+        filas = client.rpc("usuarios_empresa", {"empresa": int(empresa_id)}).execute().data
+    except Exception as exc:  # noqa: BLE001
+        raise EmpresasError(f"No se pudo leer el equipo: {_mensaje(exc)}") from exc
+    return list(filas or [])
+
+
+def _cambio(client: Client, funcion: str, params: dict[str, Any]) -> None:
+    try:
+        client.rpc(funcion, params).execute()
+    except Exception as exc:  # noqa: BLE001
+        raise EmpresasError(_mensaje(exc)) from exc
+
+
+def desactivar(client: Client, user_id: str) -> None:
+    """They can't sign in anymore and free their place; their records stay signed."""
+
+    _cambio(client, "desactivar_miembro", {"p_user": str(user_id)})
+
+
+def reactivar(client: Client, user_id: str) -> None:
+    """Only if there is room in the cupo (D7)."""
+
+    _cambio(client, "reactivar_miembro", {"p_user": str(user_id)})
+
+
+def cambiar_rol(client: Client, user_id: str, rol: str) -> None:
+    if rol not in ROLES:
+        raise EmpresasError("Elegí el rol: Usuario o Administrador.")
+    _cambio(client, "cambiar_rol_miembro", {"p_user": str(user_id), "p_rol": rol})

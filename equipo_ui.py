@@ -1,8 +1,9 @@
-"""👥 Equipo (MT-1b, #58): invite people to the empresa and follow the invitations.
+"""👥 Equipo (MT-1b and MT-1c, #58): the people of the empresa and its invitations.
 
 Only administradores (and the super administrador, for any empresa) see this
-screen; the database refuses the same actions to anyone else (MT-CA-11). The
-full panel of users (deactivate, change role) comes with MT-1c.
+screen; the database refuses the same actions to anyone else (MT-CA-11). From
+here they invite, re-send or cancel invitations, deactivate and reactivate
+people, and change their role (MT-H6).
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ from ui_utils import texto_seguro
 
 _AVISOS = "equipo_avisos"
 _A_CANCELAR = "equipo_a_cancelar"
+_A_CONFIRMAR = "equipo_a_confirmar"  # (accion, user_id, email) waiting for confirmation
+FILTROS = ("Todos", "Activos", "Pendientes", "Desactivados")
 _TZ = ZoneInfo("America/Argentina/Buenos_Aires")
 
 ESTADOS = {
@@ -48,18 +51,22 @@ def render_equipo_page(supabase) -> None:
 
     try:
         limite, activos = empresas.cupo(supabase, empresa_id)
+        usuarios = empresas.list_usuarios(supabase, empresa_id)
         invitaciones = empresas.list_invitaciones(supabase, empresa_id)
     except empresas.EmpresasError as exc:
         st.error(texto_seguro(exc))
         return
 
+    lleno = activos >= limite
     st.caption(
         f"Lugares: {activos} de {limite} en uso. Ocupan lugar los usuarios activos, "
         "administradores incluidos; las invitaciones pendientes no."
     )
-    _form_invitar(supabase, empresa_id, membresia, lleno=activos >= limite, cupo=(activos, limite))
-    _lista_invitaciones(supabase, invitaciones)
+    with st.expander("➕ Invitar usuario", expanded=len(usuarios) < 2):
+        _form_invitar(supabase, empresa_id, membresia, lleno=lleno, cupo=(activos, limite))
+    _lista(supabase, usuarios, invitaciones, lleno)
     _dialogo_cancelar(supabase, invitaciones)
+    _dialogo_confirmar(supabase, usuarios)
 
 
 def _empresa_elegida(supabase, membresia: empresas.Membresia) -> tuple[int, str]:
@@ -89,7 +96,6 @@ def _empresa_elegida(supabase, membresia: empresas.Membresia) -> tuple[int, str]
 
 
 def _form_invitar(supabase, empresa_id: int, membresia, lleno: bool, cupo: tuple[int, int]):
-    st.subheader("Invitar")
     if lleno:
         st.info(
             f"Usaste {cupo[0]} de {cupo[1]} lugares: no se puede invitar a nadie más. "
@@ -133,19 +139,150 @@ def _form_invitar(supabase, empresa_id: int, membresia, lleno: bool, cupo: tuple
         st.rerun()
 
 
-def _lista_invitaciones(supabase, invitaciones: list[dict]) -> None:
-    st.subheader("Invitaciones")
-    todas = st.toggle("Mostrar también las aceptadas y canceladas", key="equipo_todas")
-    visibles = [
-        i
-        for i in invitaciones
-        if todas or empresas.estado_invitacion(i) in ("pendiente", "vencida")
+def _lista(supabase, usuarios: list[dict], invitaciones: list[dict], lleno: bool) -> None:
+    st.subheader("Usuarios")
+    filtro = st.radio("Mostrar", FILTROS, horizontal=True, key="equipo_filtro")
+    pendientes = [
+        i for i in invitaciones if empresas.estado_invitacion(i) in ("pendiente", "vencida")
     ]
-    if not visibles:
-        st.caption("No hay invitaciones pendientes.")
+    gente = [
+        u
+        for u in usuarios
+        if filtro == "Todos"
+        or (filtro == "Activos" and u["activo"])
+        or (filtro == "Desactivados" and not u["activo"])
+    ]
+    if filtro not in ("Todos", "Pendientes"):
+        pendientes = []
+    if not gente and not pendientes:
+        st.caption(
+            "No hay invitaciones pendientes."
+            if filtro == "Pendientes"
+            else "No hay nadie en esta lista."
+        )
         return
-    for inv in visibles:
+    for u in gente:
+        _fila_usuario(u, lleno)
+    for inv in pendientes:
         _fila_invitacion(supabase, inv)
+
+
+def _fila_usuario(u: dict, lleno: bool) -> None:
+    uid = u["user_id"]
+    rol = empresas.ROLES.get(u["rol"], u["rol"])
+    if u.get("super_admin"):
+        rol += " · super administrador"
+    partes = [rol, "Activo" if u["activo"] else "Desactivado"]
+    if u["activo"]:
+        ingreso = _fecha(u.get("ultimo_ingreso"))
+        partes.append(f"último ingreso {ingreso}" if ingreso else "todavía no entró")
+    with st.container(border=True, key=f"usuario_{uid}"):
+        c1, c2, c3 = st.columns([6, 2, 2], vertical_alignment="center")
+        c1.markdown(f"**{texto_seguro(u['email'])}**" + (" (vos)" if u.get("soy_yo") else ""))
+        c1.caption(" · ".join(partes))
+        if u.get("super_admin"):
+            return  # only by SQL: nobody locks the super administrador out from here
+        if u["activo"]:
+            if u.get("soy_yo"):
+                c2.caption("Para desactivarte, pedíselo a otro administrador.")
+            elif c2.button("Desactivar", key=f"usuario_desactivar_{uid}", width="stretch"):
+                _pedir_confirmacion("desactivar", u)
+        elif c2.button(
+            "Reactivar",
+            key=f"usuario_reactivar_{uid}",
+            width="stretch",
+            disabled=lleno,
+            help="No hay lugar en el cupo." if lleno else None,
+        ):
+            _pedir_confirmacion("reactivar", u)
+        if u["rol"] == empresas.ADMIN:
+            etiqueta, accion = "Quitar administrador", "quitar_admin"
+        else:
+            etiqueta, accion = "Hacer administrador", "hacer_admin"
+        if c3.button(etiqueta, key=f"usuario_{accion}_{uid}", width="stretch"):
+            _pedir_confirmacion(accion, u)
+
+
+def _pedir_confirmacion(accion: str, u: dict) -> None:
+    st.session_state[_A_CONFIRMAR] = (accion, u["user_id"], u["email"])
+    st.rerun()
+
+
+def _no_confirmar() -> None:
+    st.session_state.pop(_A_CONFIRMAR, None)
+
+
+_ACCIONES = {
+    # accion: (title, explanation, button, done)
+    "desactivar": (
+        "¿Desactivar a este usuario?",
+        "**{email}** no va a poder entrar más y libera su lugar. Sus notas y gastos "
+        "siguen firmados con su nombre. Lo podés reactivar después si hay lugar.",
+        "Desactivar",
+        "{email} quedó desactivado.",
+    ),
+    "reactivar": (
+        "¿Reactivar a este usuario?",
+        "**{email}** va a poder entrar de nuevo con su contraseña y ocupa un lugar.",
+        "Reactivar",
+        "{email} está activo de nuevo.",
+    ),
+    "hacer_admin": (
+        "¿Hacerlo administrador?",
+        "**{email}** va a poder invitar gente y gestionar el equipo, como vos.",
+        "Hacer administrador",
+        "{email} ahora es administrador.",
+    ),
+    "quitar_admin": (
+        "¿Quitarle el rol de administrador?",
+        "**{email}** sigue usando la app, pero ya no ve 👥 Equipo ni puede invitar.",
+        "Quitar administrador",
+        "{email} ahora es usuario.",
+    ),
+}
+
+
+def _dialogo_confirmar(supabase, usuarios: list[dict]) -> None:
+    pedido = st.session_state.get(_A_CONFIRMAR)
+    if not pedido or not any(u["user_id"] == pedido[1] for u in usuarios):
+        _no_confirmar()
+        return
+    accion, uid, email = pedido
+    titulo, texto, boton, hecho = _ACCIONES[accion]
+    propio = next(u for u in usuarios if u["user_id"] == uid).get("soy_yo")
+    if propio and accion == "quitar_admin":
+        texto = (
+            "Vas a dejar de ver 👥 Equipo y de poder invitar. "
+            "Otro administrador te lo puede devolver."
+        )
+
+    @st.dialog(titulo, on_dismiss=_no_confirmar)
+    def dialogo() -> None:
+        st.markdown(texto.format(email=texto_seguro(email)))
+        c1, c2 = st.columns(2)
+        if c1.button("Volver", key="usuario_confirmar_volver", width="stretch"):
+            _no_confirmar()
+            st.rerun()
+        if c2.button(boton, key="usuario_confirmar", type="primary", width="stretch"):
+            try:
+                if accion == "desactivar":
+                    empresas.desactivar(supabase, uid)
+                elif accion == "reactivar":
+                    empresas.reactivar(supabase, uid)
+                else:
+                    rol = empresas.ADMIN if accion == "hacer_admin" else empresas.USUARIO
+                    empresas.cambiar_rol(supabase, uid, rol)
+            except empresas.EmpresasError as exc:
+                st.error(f"No se pudo: {texto_seguro(exc)}")
+                return
+            _no_confirmar()
+            _aviso("success", hecho.format(email=texto_seguro(email)))
+            if propio:
+                # A change to oneself takes effect now (the menu loses 👥 Equipo).
+                st.session_state.membresia_validada = 0.0
+            st.rerun()
+
+    dialogo()
 
 
 def _fila_invitacion(supabase, inv: dict) -> None:

@@ -146,7 +146,30 @@ class FakeSupabase:
             "mi_membresia": lambda _p: [dict(self.membresia)] if self.membresia else [],
             "ver_empresa": self._ver_empresa,
             "cupo_empresa": lambda _p: [{"cupo": self.cupo, "activos": self.activos}],
+            "usuarios_empresa": lambda _p: [dict(u) for u in self.usuarios],
+            "desactivar_miembro": lambda p: self._miembro(p, activo=False),
+            "reactivar_miembro": lambda p: self._miembro(p, activo=True),
+            "cambiar_rol_miembro": lambda p: self._miembro(p, rol=p["p_rol"]),
         }
+        # MT-1c: the people of the empresa, as usuarios_empresa() returns them.
+        self.usuarios: list[dict] = [
+            {
+                "user_id": "u-caro",
+                "email": "caro@atrium.test",
+                "rol": "admin",
+                "activo": True,
+                "ultimo_ingreso": "2026-12-06T12:00:00+00:00",
+                "super_admin": False,
+                "soy_yo": True,
+            }
+        ]
+
+    def _miembro(self, params, **cambios):
+        """desactivar/reactivar/cambiar_rol: applies the change to self.usuarios."""
+
+        usuario = next(u for u in self.usuarios if u["user_id"] == params["p_user"])
+        usuario.update(cambios)
+        return None
 
     def _ver_empresa(self, params):
         empresa = next(e for e in self.tables["empresas"] if e["id"] == params["empresa"])

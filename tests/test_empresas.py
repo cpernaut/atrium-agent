@@ -162,3 +162,40 @@ def test_cupo_solo_para_administradores():
     db.rpcs["cupo_empresa"] = lambda _p: []
     with pytest.raises(empresas.EmpresasError, match="Solo un administrador"):
         empresas.cupo(db, 1)
+
+
+# --------------------------------------------------------------------------- #
+# MT-1c · Panel de usuarios
+# --------------------------------------------------------------------------- #
+def test_gestionar_usuarios_llama_a_la_base():
+    db = FakeSupabase()
+    db.usuarios.append(
+        {"user_id": "u2", "email": "juan@atrium.test", "rol": "usuario", "activo": True}
+    )
+
+    assert [u["email"] for u in empresas.list_usuarios(db, 1)] == [
+        "caro@atrium.test",
+        "juan@atrium.test",
+    ]
+    empresas.desactivar(db, "u2")
+    empresas.reactivar(db, "u2")
+    empresas.cambiar_rol(db, "u2", "admin")
+
+    assert db.rpc_calls[-3:] == [
+        ("desactivar_miembro", {"p_user": "u2"}),
+        ("reactivar_miembro", {"p_user": "u2"}),
+        ("cambiar_rol_miembro", {"p_user": "u2", "p_rol": "admin"}),
+    ]
+    with pytest.raises(empresas.EmpresasError, match="Elegí el rol"):
+        empresas.cambiar_rol(db, "u2", "dueño")
+
+
+def test_los_rechazos_de_la_base_llegan_con_su_motivo():
+    db = FakeSupabase()
+
+    def rechaza(_p):
+        raise RuntimeError("Es el único administrador activo: nombrá a otro antes de desactivarlo.")
+
+    db.rpcs["desactivar_miembro"] = rechaza
+    with pytest.raises(empresas.EmpresasError, match="^Es el único administrador activo"):
+        empresas.desactivar(db, "u-caro")

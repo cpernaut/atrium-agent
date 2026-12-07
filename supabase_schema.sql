@@ -1824,3 +1824,152 @@ end;
 $$;
 revoke execute on function public.puede_recuperar(text) from public, anon, authenticated;
 grant execute on function public.puede_recuperar(text) to service_role;
+
+-- --------------------------------------------------------------------------- --
+-- MT-1c · Panel de usuarios (#58)
+-- --------------------------------------------------------------------------- --
+-- El administrador ve a la gente de su empresa (con su mail, que vive en
+-- auth.users) y la desactiva, reactiva o le cambia el rol. Reglas:
+-- - la empresa conserva siempre al menos un administrador activo (MT-CA-10), y
+--   nadie se desactiva a sí mismo (MT-H6);
+-- - al super administrador no se lo toca desde el panel (solo por SQL);
+-- - reactivar respeta el cupo (D4, D7; además lo cuida miembros_respeta_cupo).
+-- Cada cambio bloquea la fila de la empresa: dos cambios simultáneos no dejan
+-- a la empresa sin administradores.
+
+create or replace function public.usuarios_empresa(empresa bigint)
+returns table (user_id uuid, email text, rol text, activo boolean,
+               ultimo_ingreso timestamptz, super_admin boolean, soy_yo boolean)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    select m.user_id, lower(u.email), m.rol, m.activo, m.ultimo_ingreso,
+           exists (select 1 from public.super_admins s where s.user_id = m.user_id),
+           m.user_id = (select auth.uid())
+      from public.miembros m join auth.users u on u.id = m.user_id
+     where m.empresa_id = empresa and public.es_admin_de(empresa)
+     order by m.activo desc, lower(u.email)
+$$;
+revoke execute on function public.usuarios_empresa(bigint) from public, anon;
+grant execute on function public.usuarios_empresa(bigint) to authenticated;
+
+-- Común a los tres cambios: valida quién pide y a quién, bajo bloqueo.
+create or replace function public.miembro_a_gestionar(p_user uuid)
+returns public.miembros
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  m public.miembros%rowtype;
+begin
+  select * into m from public.miembros where user_id = p_user;
+  if not found or not public.es_admin_de(m.empresa_id) then
+    raise exception 'No encontré a ese usuario en tu empresa.' using errcode = '42501';
+  end if;
+  -- Bloquea la empresa (y después la fila): los cambios de una empresa van de a uno.
+  perform 1 from public.empresas e where e.id = m.empresa_id for update;
+  select * into m from public.miembros where user_id = p_user for update;
+  -- Otra vez, ya con el bloqueo: mientras esperaba le pudieron quitar el rol.
+  if not public.es_admin_de(m.empresa_id) then
+    raise exception 'Ya no sos administrador de esta empresa.' using errcode = '42501';
+  end if;
+  if exists (select 1 from public.super_admins s where s.user_id = p_user) then
+    raise exception 'Al super administrador no se lo cambia desde el panel.' using errcode = '42501';
+  end if;
+  return m;
+end;
+$$;
+revoke execute on function public.miembro_a_gestionar(uuid) from public, anon, authenticated;
+
+create or replace function public.queda_otro_admin(p_empresa bigint, p_user uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    select exists (select 1 from public.miembros m
+                    where m.empresa_id = p_empresa and m.user_id <> p_user
+                      and m.rol = 'admin' and m.activo)
+$$;
+revoke execute on function public.queda_otro_admin(bigint, uuid) from public, anon, authenticated;
+
+create or replace function public.desactivar_miembro(p_user uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  m public.miembros%rowtype := public.miembro_a_gestionar(p_user);
+begin
+  if p_user = (select auth.uid()) then
+    raise exception 'No podés desactivarte a vos mismo: pedíselo a otro administrador.'
+      using errcode = '23514';
+  end if;
+  if not m.activo then
+    raise exception 'Ese usuario ya está desactivado.' using errcode = '23514';
+  end if;
+  if m.rol = 'admin' and not public.queda_otro_admin(m.empresa_id, p_user) then
+    raise exception 'Es el único administrador activo: nombrá a otro antes de desactivarlo.'
+      using errcode = '23514';
+  end if;
+  update public.miembros set activo = false where user_id = p_user;
+end;
+$$;
+revoke execute on function public.desactivar_miembro(uuid) from public, anon;
+grant execute on function public.desactivar_miembro(uuid) to authenticated;
+
+create or replace function public.reactivar_miembro(p_user uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  m public.miembros%rowtype := public.miembro_a_gestionar(p_user);
+  v_cupo int;
+  v_activos int;
+begin
+  if m.activo then
+    raise exception 'Ese usuario ya está activo.' using errcode = '23514';
+  end if;
+  select e.cupo into v_cupo from public.empresas e where e.id = m.empresa_id;
+  select count(*) into v_activos from public.miembros x where x.empresa_id = m.empresa_id and x.activo;
+  if v_activos >= v_cupo then
+    raise exception 'Usaste % de % lugares: pedí más al super administrador o desactivá a alguien.',
+      v_activos, v_cupo using errcode = '23514';
+  end if;
+  update public.miembros set activo = true where user_id = p_user;
+end;
+$$;
+revoke execute on function public.reactivar_miembro(uuid) from public, anon;
+grant execute on function public.reactivar_miembro(uuid) to authenticated;
+
+create or replace function public.cambiar_rol_miembro(p_user uuid, p_rol text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  m public.miembros%rowtype := public.miembro_a_gestionar(p_user);
+begin
+  if p_rol not in ('admin', 'usuario') then
+    raise exception 'El rol tiene que ser Usuario o Administrador.' using errcode = '22023';
+  end if;
+  if m.rol = p_rol then
+    return;
+  end if;
+  if m.rol = 'admin' and m.activo and not public.queda_otro_admin(m.empresa_id, p_user) then
+    raise exception 'Es el único administrador activo: nombrá a otro antes de quitarle el rol.'
+      using errcode = '23514';
+  end if;
+  update public.miembros set rol = p_rol where user_id = p_user;
+end;
+$$;
+revoke execute on function public.cambiar_rol_miembro(uuid, text) from public, anon;
+grant execute on function public.cambiar_rol_miembro(uuid, text) to authenticated;
