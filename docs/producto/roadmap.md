@@ -9,6 +9,7 @@
 | ✅ | [F-06 Proveedores](funcionalidades/F-06-proveedores.md) | Hecha | #37: lista compartida, ficha con compras y estrellas, proveedor elegido en cada gasto; base para las ofertas (#36) |
 | ✅ | [SEG-01 Revisión de lo que se guarda](funcionalidades/SEG-01-sanidad.md) | Hecha | #53: limpieza y rechazo de órdenes para el agente al guardar, restricciones en la base, datos marcados al agente |
 | ✅ | [F-03 · Ítems por unidad de medida](funcionalidades/F-03-presupuesto-gastos.md#mejora-ítems-por-unidad-de-medida-55) | Hecha | #55: cada ítem global o por unidad (m², caja…); total = cantidad × precio |
+| 1 | [MT-01 Multiempresa](funcionalidades/MT-01-multiempresa.md) | Lista | Empresas aisladas, super administrador, administradores, invitaciones con cupo |
 | 2 | [F-04 Etapas y cronograma](funcionalidades/F-04-etapas-cronograma.md) | Borrador | Reusa los rubros; con presupuesto cargado, el avance de la obra puede ponderarse por costo |
 | 3 | [F-05 Fotos y documentos](funcionalidades/F-05-fotos-documentos.md) | Borrador | Agrega Storage; al llegar última puede vincular archivos a gastos y etapas desde el primer día |
 
@@ -21,6 +22,7 @@ cuando está en `Lista` (sus *Decisiones pendientes* resueltas).
 - Archivar obras y editar notas (mejoras de F-02, #26). Editar los datos de la
   obra ya está, en su Detalle (UX-03).
 - Unir proveedores duplicados (mejora de F-06).
+- **Base compartida de proveedores y rubros**, además de la de cada empresa (#59; mejora de MT-01).
 - **Ofertas de proveedores por ítem** (#36), sobre la lista de F-06: candidata a F-07.
 - Renombrar rubros (la pantalla de UX-03 agrega, ordena y desactiva).
 - **Flujo de fondos** del flipping: ingresos, señas, aportes de socios y

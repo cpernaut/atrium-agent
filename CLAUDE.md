@@ -75,6 +75,13 @@ supabase_schema.sql  todo el esquema, idempotente
 - Toda tabla nueva: `enable row level security`, políticas para `authenticated`,
   columna `creado_por uuid default auth.uid()` y **sin política de DELETE**
   (se anula o archiva con un booleano).
+- **Multiempresa (MT-01):** toda tabla nueva pertenece a una empresa, con
+  `empresa_id` (default `empresa_por_defecto()`, nunca editable) o a través de su
+  obra o proveedor. Políticas: leer con `empresa_id = empresa_visible()` (o
+  `obra_visible(obra_id)`), escribir con `puede_escribir(empresa_id)` (o
+  `obra_editable(obra_id)`). Nunca `using (true)`. Si referencia filas de otra
+  tabla (rubro, proveedor), un trigger verifica que sean de la misma empresa.
+  Cada tabla nueva suma su caso a `tests/sql/test_rls_mt01.sql`.
 - Las restricciones van también en la base (`check`, `not null`), no solo en Python.
 - Montos: `numeric(14,2)` + columna `moneda` (`ARS`/`USD`). Nunca sumar monedas
   distintas sin tipo de cambio explícito. Cálculos con `Decimal`, nunca `float`.

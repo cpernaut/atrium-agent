@@ -26,11 +26,164 @@ create policy "mensajes: insert own" on public.mensajes
     for insert with check (auth.uid() = user_id);
 
 
+
+-- --------------------------------------------------------------------------- --
+-- MT-01 · Multiempresa (#58), base. Va antes que todo lo demás porque obras,
+-- rubros y proveedores pertenecen a una empresa, y cada usuario ve solo la suya.
+-- --------------------------------------------------------------------------- --
+
+create table if not exists public.empresas (
+    id          bigint generated always as identity primary key,
+    nombre      text not null check (char_length(btrim(nombre)) between 2 and 120),
+    cupo        int  not null default 5 check (cupo between 1 and 100),
+    suspendida  boolean not null default false,
+    creado_por  uuid references auth.users (id) default auth.uid(),
+    created_at  timestamptz not null default now()
+);
+create unique index if not exists empresas_nombre_unico
+    on public.empresas (pg_catalog.lower(pg_catalog.btrim(nombre)));
+
+-- Super administradores de la plataforma: se cargan solo por SQL (D3); la app
+-- nunca escribe esta tabla y nadie la lee desde afuera.
+create table if not exists public.super_admins (
+    user_id    uuid primary key references auth.users (id) on delete cascade,
+    created_at timestamptz not null default now()
+);
+
+-- Un usuario pertenece a una sola empresa (D1).
+create table if not exists public.miembros (
+    user_id        uuid primary key references auth.users (id) on delete cascade,
+    empresa_id     bigint not null references public.empresas (id),
+    rol            text not null default 'usuario' check (rol in ('admin', 'usuario')),
+    activo         boolean not null default true,
+    ultimo_ingreso timestamptz,
+    creado_por     uuid references auth.users (id) default auth.uid(),
+    created_at     timestamptz not null default now()
+);
+create index if not exists miembros_empresa_idx on public.miembros (empresa_id);
+
+-- Qué empresa está mirando cada super administrador (D2: lee todas).
+create table if not exists public.super_admin_vista (
+    user_id    uuid primary key references auth.users (id) on delete cascade,
+    empresa_id bigint not null references public.empresas (id) on delete cascade
+);
+
+alter table public.empresas          enable row level security;
+alter table public.super_admins      enable row level security;
+alter table public.miembros          enable row level security;
+alter table public.super_admin_vista enable row level security;
+
+create or replace function public.es_super_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    -- Solo mientras siga activo en una empresa no suspendida (MT-CA-9).
+    select exists (select 1 from public.super_admins s
+                     join public.miembros m on m.user_id = s.user_id
+                     join public.empresas e on e.id = m.empresa_id
+                    where s.user_id = (select auth.uid()) and m.activo and not e.suspendida)
+$$;
+
+-- La empresa del usuario logueado: solo si está activo y su empresa no está
+-- suspendida. Sin empresa no se ve ni se escribe nada.
+create or replace function public.mi_empresa()
+returns bigint
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    select m.empresa_id
+      from public.miembros m join public.empresas e on e.id = m.empresa_id
+     where m.user_id = (select auth.uid()) and m.activo and not e.suspendida
+$$;
+
+-- La empresa cuyos datos se muestran: la propia, o la que eligió el super
+-- administrador para mirar (en modo lectura).
+create or replace function public.empresa_visible()
+returns bigint
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    -- La vista elegida vale solo mientras el super administrador siga activo en
+    -- una empresa no suspendida: desactivado, no ve nada (como cualquiera).
+    select case when public.mi_empresa() is null then null else coalesce(
+        (select v.empresa_id from public.super_admin_vista v
+          where v.user_id = (select auth.uid()) and public.es_super_admin()),
+        public.mi_empresa()) end
+$$;
+
+-- Se puede escribir solo en la propia empresa y mientras se la está mirando.
+create or replace function public.puede_escribir(empresa bigint)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    select empresa is not null and empresa = public.mi_empresa()
+       and public.empresa_visible() = public.mi_empresa()
+$$;
+
+-- Valor por defecto de empresa_id: la del usuario. Sin login (este archivo, una
+-- migración) va a la primera empresa, Atrium Studio, dueña de los datos previos.
+create or replace function public.empresa_por_defecto()
+returns bigint
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    select coalesce(public.mi_empresa(),
+                    case when (select auth.uid()) is null
+                         then (select min(id) from public.empresas) end)
+$$;
+
+revoke execute on function public.es_super_admin(), public.mi_empresa(), public.empresa_visible(),
+    public.puede_escribir(bigint), public.empresa_por_defecto() from public, anon;
+grant execute on function public.es_super_admin(), public.mi_empresa(), public.empresa_visible(),
+    public.puede_escribir(bigint), public.empresa_por_defecto() to authenticated, service_role;
+
+-- Los datos que ya existían son de Atrium Studio (MT-H1).
+insert into public.empresas (nombre, cupo)
+select 'Atrium Studio', 10 where not exists (select 1 from public.empresas);
+
+drop policy if exists "empresas: la propia o todas (super admin)" on public.empresas;
+create policy "empresas: la propia o todas (super admin)" on public.empresas
+    for select to authenticated using (id = public.mi_empresa() or public.es_super_admin());
+drop policy if exists "miembros: el propio o todos (super admin)" on public.miembros;
+create policy "miembros: el propio o todos (super admin)" on public.miembros
+    for select to authenticated using (user_id = (select auth.uid()) or public.es_super_admin());
+revoke all on public.super_admins, public.super_admin_vista from anon, authenticated;
+-- Solo lectura (RLS); TRUNCATE no pasa por RLS, así que se revoca todo.
+revoke all on public.empresas, public.miembros from anon, authenticated;
+grant select on public.empresas, public.miembros to authenticated;
+
+-- Los rubros con los que arranca cada empresa (los 18 de siempre).
+create or replace function public.rubros_iniciales()
+returns table (nombre text, orden int)
+language sql
+immutable
+set search_path = ''
+as $$
+    values ('Trabajos preliminares', 10), ('Movimiento de suelo', 20), ('Fundaciones', 30),
+           ('Estructura', 40), ('Steel frame', 50), ('Mampostería', 60), ('Cubierta', 70),
+           ('Instalación sanitaria', 80), ('Instalación eléctrica', 90),
+           ('Instalación de gas', 100), ('Revoques', 110), ('Contrapisos y carpetas', 120),
+           ('Pisos y revestimientos', 130), ('Carpinterías', 140), ('Pintura', 150),
+           ('Honorarios y trámites', 160), ('Limpieza final', 170), ('Otros', 999)
+$$;
+
 -- --------------------------------------------------------------------------- --
 -- Tracker de obras (tablas `obras` + `bitacora`).
--- Compartidas por todo el equipo: cualquier usuario logueado lee y escribe.
+-- Cada obra es de una empresa (MT-01); la bitácora, de la empresa de su obra.
 -- Importante: en Authentication → Sign In / Providers, desactivar
--- "Allow new users to sign up" para que solo entren los usuarios que crees vos.
+-- "Allow new users to sign up": solo se entra por invitación.
 -- --------------------------------------------------------------------------- --
 
 create table if not exists public.obras (
@@ -51,6 +204,38 @@ create table if not exists public.obras (
     created_at         timestamptz not null default now()
 );
 
+alter table public.obras add column if not exists empresa_id bigint
+    references public.empresas (id) default public.empresa_por_defecto();
+update public.obras set empresa_id = (select min(id) from public.empresas) where empresa_id is null;
+alter table public.obras alter column empresa_id set default public.empresa_por_defecto();
+alter table public.obras alter column empresa_id set not null;
+create index if not exists obras_empresa_idx on public.obras (empresa_id);
+
+-- Si la obra es visible / editable para el usuario (para las tablas hijas).
+create or replace function public.obra_visible(obra bigint)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    select exists (select 1 from public.obras o
+                    where o.id = obra and o.empresa_id = public.empresa_visible())
+$$;
+create or replace function public.obra_editable(obra bigint)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    select public.puede_escribir((select o.empresa_id from public.obras o where o.id = obra))
+$$;
+revoke execute on function public.obra_visible(bigint), public.obra_editable(bigint)
+    from public, anon;
+grant execute on function public.obra_visible(bigint), public.obra_editable(bigint)
+    to authenticated, service_role;
+
 create table if not exists public.bitacora (
     id         bigint generated always as identity primary key,
     obra_id    bigint not null references public.obras (id) on delete cascade,
@@ -69,23 +254,24 @@ alter table public.bitacora enable row level security;
 
 drop policy if exists "obras: equipo lee" on public.obras;
 create policy "obras: equipo lee" on public.obras
-    for select to authenticated using (true);
+    for select to authenticated using (empresa_id = public.empresa_visible());
 
 drop policy if exists "obras: equipo crea" on public.obras;
 create policy "obras: equipo crea" on public.obras
-    for insert to authenticated with check (true);
+    for insert to authenticated with check (public.puede_escribir(empresa_id));
 
 drop policy if exists "obras: equipo edita" on public.obras;
 create policy "obras: equipo edita" on public.obras
-    for update to authenticated using (true) with check (true);
+    for update to authenticated
+    using (public.puede_escribir(empresa_id)) with check (public.puede_escribir(empresa_id));
 
 drop policy if exists "bitacora: equipo lee" on public.bitacora;
 create policy "bitacora: equipo lee" on public.bitacora
-    for select to authenticated using (true);
+    for select to authenticated using (public.obra_visible(obra_id));
 
 drop policy if exists "bitacora: equipo crea" on public.bitacora;
 create policy "bitacora: equipo crea" on public.bitacora
-    for insert to authenticated with check (true);
+    for insert to authenticated with check (public.obra_editable(obra_id));
 
 
 -- --------------------------------------------------------------------------- --
@@ -123,31 +309,42 @@ $$;
 revoke execute on function public.rubro_clave(text) from public, anon;
 grant execute on function public.rubro_clave(text) to authenticated, service_role;
 
-drop index if exists public.rubros_nombre_unico;
-create unique index if not exists rubros_nombre_clave_unico
-    on public.rubros (public.rubro_clave(nombre));
+-- Cada empresa tiene su lista de rubros (MT-01 D6).
+alter table public.rubros add column if not exists empresa_id bigint
+    references public.empresas (id) default public.empresa_por_defecto();
+update public.rubros set empresa_id = (select min(id) from public.empresas) where empresa_id is null;
+alter table public.rubros alter column empresa_id set default public.empresa_por_defecto();
+alter table public.rubros alter column empresa_id set not null;
 
--- Precarga. Si un rubro ya existe (con cualquier mayúscula) no se duplica.
-insert into public.rubros (nombre, orden) values
-    ('Trabajos preliminares', 10),
-    ('Movimiento de suelo', 20),
-    ('Fundaciones', 30),
-    ('Estructura', 40),
-    ('Steel frame', 50),
-    ('Mampostería', 60),
-    ('Cubierta', 70),
-    ('Instalación sanitaria', 80),
-    ('Instalación eléctrica', 90),
-    ('Instalación de gas', 100),
-    ('Revoques', 110),
-    ('Contrapisos y carpetas', 120),
-    ('Pisos y revestimientos', 130),
-    ('Carpinterías', 140),
-    ('Pintura', 150),
-    ('Honorarios y trámites', 160),
-    ('Limpieza final', 170),
-    ('Otros', 999)
+drop index if exists public.rubros_nombre_unico;
+drop index if exists public.rubros_nombre_clave_unico;
+create unique index if not exists rubros_empresa_nombre_unico
+    on public.rubros (empresa_id, public.rubro_clave(nombre));
+
+-- Precarga de Atrium Studio. Si un rubro ya existe (con cualquier mayúscula) no
+-- se duplica. Las empresas nuevas reciben la suya al darlas de alta.
+insert into public.rubros (nombre, orden)
+select nombre, orden from public.rubros_iniciales()
 on conflict do nothing;
+
+create or replace function public.empresa_sembrar_rubros()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+    insert into public.rubros (empresa_id, nombre, orden)
+    select new.id, r.nombre, r.orden from public.rubros_iniciales() r
+    on conflict do nothing;
+    return new;
+end;
+$$;
+revoke execute on function public.empresa_sembrar_rubros() from public, anon, authenticated;
+drop trigger if exists empresas_sembrar_rubros on public.empresas;
+create trigger empresas_sembrar_rubros
+    after insert on public.empresas
+    for each row execute function public.empresa_sembrar_rubros();
 
 create table if not exists public.presupuesto_items (
     id                 bigint generated always as identity primary key,
@@ -367,7 +564,7 @@ create trigger presupuesto_items_anulado_definitivo
 insert into public.presupuesto_items (obra_id, rubro_id, descripcion, monto, moneda, es_imprevistos)
 select o.id,
        (select r.id from public.rubros r
-         where public.rubro_clave(r.nombre) = 'otros' limit 1),
+         where public.rubro_clave(r.nombre) = 'otros' and r.empresa_id = o.empresa_id limit 1),
        'Imprevistos',
        round(coalesce(o.presupuesto, 0) * 0.10, 2),
        o.moneda,
@@ -384,39 +581,42 @@ alter table public.gastos            enable row level security;
 
 drop policy if exists "rubros: equipo lee" on public.rubros;
 create policy "rubros: equipo lee" on public.rubros
-    for select to authenticated using (true);
+    for select to authenticated using (empresa_id = public.empresa_visible());
 
 drop policy if exists "rubros: equipo crea" on public.rubros;
 create policy "rubros: equipo crea" on public.rubros
-    for insert to authenticated with check (true);
+    for insert to authenticated with check (public.puede_escribir(empresa_id));
 
 drop policy if exists "rubros: equipo edita" on public.rubros;
 create policy "rubros: equipo edita" on public.rubros
-    for update to authenticated using (true) with check (true);
+    for update to authenticated
+    using (public.puede_escribir(empresa_id)) with check (public.puede_escribir(empresa_id));
 
 drop policy if exists "presupuesto: equipo lee" on public.presupuesto_items;
 create policy "presupuesto: equipo lee" on public.presupuesto_items
-    for select to authenticated using (true);
+    for select to authenticated using (public.obra_visible(obra_id));
 
 drop policy if exists "presupuesto: equipo crea" on public.presupuesto_items;
 create policy "presupuesto: equipo crea" on public.presupuesto_items
-    for insert to authenticated with check (true);
+    for insert to authenticated with check (public.obra_editable(obra_id));
 
 drop policy if exists "presupuesto: equipo edita" on public.presupuesto_items;
 create policy "presupuesto: equipo edita" on public.presupuesto_items
-    for update to authenticated using (true) with check (true);
+    for update to authenticated
+    using (public.obra_editable(obra_id)) with check (public.obra_editable(obra_id));
 
 drop policy if exists "gastos: equipo lee" on public.gastos;
 create policy "gastos: equipo lee" on public.gastos
-    for select to authenticated using (true);
+    for select to authenticated using (public.obra_visible(obra_id));
 
 drop policy if exists "gastos: equipo crea" on public.gastos;
 create policy "gastos: equipo crea" on public.gastos
-    for insert to authenticated with check (true);
+    for insert to authenticated with check (public.obra_editable(obra_id));
 
 drop policy if exists "gastos: equipo edita" on public.gastos;
 create policy "gastos: equipo edita" on public.gastos
-    for update to authenticated using (true) with check (true);
+    for update to authenticated
+    using (public.obra_editable(obra_id)) with check (public.obra_editable(obra_id));
 
 -- Qué columnas se pueden modificar después de crear un registro (F-03 R9).
 -- La obra, la fecha, el autor y el id nunca cambian, aunque se saltee la app.
@@ -505,10 +705,19 @@ alter table public.proveedores add constraint proveedores_email_valido check (
     email is null or (char_length(email) <= 120
                       and email ~ '^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$'));
 
--- Un proveedor por nombre, sin importar mayúsculas, tildes ni espacios (misma
--- normalización que los rubros).
-create unique index if not exists proveedores_nombre_clave_unico
-    on public.proveedores (public.rubro_clave(nombre));
+-- Cada empresa tiene su lista de proveedores (MT-01 D6).
+alter table public.proveedores add column if not exists empresa_id bigint
+    references public.empresas (id) default public.empresa_por_defecto();
+update public.proveedores set empresa_id = (select min(id) from public.empresas)
+ where empresa_id is null;
+alter table public.proveedores alter column empresa_id set default public.empresa_por_defecto();
+alter table public.proveedores alter column empresa_id set not null;
+
+-- Un proveedor por nombre en cada empresa, sin importar mayúsculas, tildes ni
+-- espacios (misma normalización que los rubros).
+drop index if exists public.proveedores_nombre_clave_unico;
+create unique index if not exists proveedores_empresa_nombre_unico
+    on public.proveedores (empresa_id, public.rubro_clave(nombre));
 
 -- Los rubros que atiende tienen que existir (es un arreglo: la FK no alcanza).
 create or replace function public.proveedor_rubros_validos()
@@ -518,7 +727,8 @@ set search_path = ''
 as $$
 begin
   if exists (select 1 from unnest(new.rubro_ids) as r(id)
-              where not exists (select 1 from public.rubros x where x.id = r.id)) then
+              where not exists (select 1 from public.rubros x
+                                 where x.id = r.id and x.empresa_id = new.empresa_id)) then
     raise exception 'Un rubro del proveedor no existe.' using errcode = '23503';
   end if;
   return new;
@@ -556,13 +766,15 @@ alter table public.proveedores enable row level security;
 
 drop policy if exists "proveedores: equipo lee" on public.proveedores;
 create policy "proveedores: equipo lee" on public.proveedores
-    for select to authenticated using (true);
+    for select to authenticated using (empresa_id = public.empresa_visible());
 drop policy if exists "proveedores: equipo crea" on public.proveedores;
 create policy "proveedores: equipo crea" on public.proveedores
-    for insert to authenticated with check (creado_por = (select auth.uid()));
+    for insert to authenticated
+    with check (creado_por = (select auth.uid()) and public.puede_escribir(empresa_id));
 drop policy if exists "proveedores: equipo edita" on public.proveedores;
 create policy "proveedores: equipo edita" on public.proveedores
-    for update to authenticated using (true) with check (true);
+    for update to authenticated
+    using (public.puede_escribir(empresa_id)) with check (public.puede_escribir(empresa_id));
 
 revoke update on public.proveedores from authenticated, anon;
 grant update (nombre, contacto, telefono, email, web, cuit, zona, notas, rubro_ids, archivado)
@@ -622,14 +834,22 @@ alter table public.proveedor_calificaciones enable row level security;
 
 drop policy if exists "calificaciones: equipo lee" on public.proveedor_calificaciones;
 create policy "calificaciones: equipo lee" on public.proveedor_calificaciones
-    for select to authenticated using (true);
+    for select to authenticated using (exists (
+        select 1 from public.proveedores p
+         where p.id = proveedor_id and p.empresa_id = public.empresa_visible()));
 drop policy if exists "calificaciones: cada uno crea la suya" on public.proveedor_calificaciones;
 create policy "calificaciones: cada uno crea la suya" on public.proveedor_calificaciones
-    for insert to authenticated with check (creado_por = (select auth.uid()));
+    for insert to authenticated with check (
+        creado_por = (select auth.uid())
+        and public.puede_escribir((select p.empresa_id from public.proveedores p
+                                    where p.id = proveedor_id)));
 drop policy if exists "calificaciones: cada uno edita la suya" on public.proveedor_calificaciones;
 create policy "calificaciones: cada uno edita la suya" on public.proveedor_calificaciones
     for update to authenticated
-    using (creado_por = (select auth.uid())) with check (creado_por = (select auth.uid()));
+    using (creado_por = (select auth.uid()))
+    with check (creado_por = (select auth.uid())
+                and public.puede_escribir((select p.empresa_id from public.proveedores p
+                                            where p.id = proveedor_id)));
 
 -- Un proveedor eliminado (archivado) no recibe calificaciones nuevas (R1b);
 -- quien ya lo había calificado puede seguir editando la suya.
@@ -685,6 +905,13 @@ begin
      and exists (select 1 from public.proveedores p where p.id = new.proveedor_id and p.archivado) then
     raise exception 'Ese proveedor fue eliminado.' using errcode = '23514';
   end if;
+  -- MT-01: el proveedor tiene que ser de la empresa de la obra del gasto.
+  if new.proveedor_id is not null
+     and (tg_op = 'INSERT' or new.proveedor_id is distinct from old.proveedor_id)
+     and not exists (select 1 from public.proveedores p join public.obras o on o.id = new.obra_id
+                      where p.id = new.proveedor_id and p.empresa_id = o.empresa_id) then
+    raise exception 'Ese proveedor no es de tu empresa.' using errcode = '23514';
+  end if;
   return new;
 end;
 $$;
@@ -705,20 +932,23 @@ alter table public.gastos disable trigger gastos_editado;
 -- correr este archivo después de renombrar un proveedor no recrea el nombre
 -- viejo. Un nombre de una sola letra no puede ser proveedor (mínimo 2): queda
 -- como texto en el gasto, que lo conserva hasta que se elija uno de la lista.
-insert into public.proveedores (nombre, creado_por)
-select distinct on (public.rubro_clave(g.proveedor)) btrim(g.proveedor), g.creado_por
-  from public.gastos g
+insert into public.proveedores (empresa_id, nombre, creado_por)
+select distinct on (o.empresa_id, public.rubro_clave(g.proveedor))
+       o.empresa_id, btrim(g.proveedor), g.creado_por
+  from public.gastos g join public.obras o on o.id = g.obra_id
  where g.proveedor_id is null
    and g.proveedor is not null and char_length(btrim(g.proveedor)) between 2 and 120
    and not exists (select 1 from public.proveedores p
-                    where public.rubro_clave(p.nombre) = public.rubro_clave(g.proveedor))
- order by public.rubro_clave(g.proveedor), g.created_at;
+                    where p.empresa_id = o.empresa_id
+                      and public.rubro_clave(p.nombre) = public.rubro_clave(g.proveedor))
+ order by o.empresa_id, public.rubro_clave(g.proveedor), g.created_at;
 
 update public.gastos g
    set proveedor_id = p.id
-  from public.proveedores p
+  from public.proveedores p, public.obras o
  where g.proveedor_id is null
    and g.proveedor is not null
+   and o.id = g.obra_id and p.empresa_id = o.empresa_id
    and not p.archivado
    and public.rubro_clave(p.nombre) = public.rubro_clave(g.proveedor);
 alter table public.gastos enable trigger gastos_editado;
@@ -854,7 +1084,7 @@ declare
 begin
     for t in select * from (values ('rubros', 60), ('proveedores', 120)) as x(tabla, largo) loop
         for fila in execute format(
-            'select id, nombre from public.%I where not public.linea_limpia(nombre) order by id',
+            'select id, nombre, empresa_id from public.%I where not public.linea_limpia(nombre) order by id',
             t.tabla)
         loop
             base := btrim(public.limpiar_linea(fila.nombre));
@@ -865,9 +1095,9 @@ begin
             n := 1;
             loop
                 execute format(
-                    'select exists (select 1 from public.%I where id <> $1 '
+                    'select exists (select 1 from public.%I where id <> $1 and empresa_id = $3 '
                     'and public.rubro_clave(nombre) = public.rubro_clave($2))', t.tabla)
-                    into ocupado using fila.id, candidato;
+                    into ocupado using fila.id, candidato, fila.empresa_id;
                 exit when not ocupado;
                 n := n + 1;
                 candidato := left(base, t.largo - char_length(' (' || n || ')')) || ' (' || n || ')';
@@ -974,3 +1204,130 @@ alter table public.presupuesto_items add constraint presupuesto_items_imprevisto
     check (not es_imprevistos or unidad = 'global');
 
 grant update (unidad, cantidad, precio_unitario) on public.presupuesto_items to authenticated;
+
+
+-- --------------------------------------------------------------------------- --
+-- MT-01 · Multiempresa (#58): reglas que necesitan todas las tablas.
+-- --------------------------------------------------------------------------- --
+
+-- Un ítem usa un rubro de la empresa de su obra (las FK no miran la empresa).
+-- Corre como dueño para ver también los rubros de otras empresas (un rubro que no
+-- existe lo rechaza la FK, con su propio error).
+create or replace function public.item_rubro_misma_empresa()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if exists (select 1 from public.rubros r where r.id = new.rubro_id)
+     and not exists (select 1 from public.rubros r join public.obras o on o.id = new.obra_id
+                      where r.id = new.rubro_id and r.empresa_id = o.empresa_id) then
+    raise exception 'Ese rubro no es de tu empresa.' using errcode = '23514';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function public.item_rubro_misma_empresa() from public, anon, authenticated;
+drop trigger if exists presupuesto_items_rubro_empresa on public.presupuesto_items;
+create trigger presupuesto_items_rubro_empresa
+    before insert or update of rubro_id on public.presupuesto_items
+    for each row execute function public.item_rubro_misma_empresa();
+
+-- La empresa de un registro no cambia nunca (fuera de los permisos por columna
+-- de cada tabla; esto lo deja explícito ante un grant futuro).
+revoke update (empresa_id) on public.obras, public.rubros, public.proveedores
+    from authenticated, anon;
+
+-- Al entrar: la empresa, el rol y si es super administrador, y queda registrado
+-- el último ingreso (MT-H7). Sin empresa activa no devuelve nada.
+-- Con registrar = false solo consulta (la app la vuelve a llamar cada tanto
+-- para cerrar la sesión de quien fue desactivado).
+drop function if exists public.mi_membresia();
+create or replace function public.mi_membresia(registrar boolean default false)
+returns table (empresa_id bigint, empresa text, rol text, activo boolean, suspendida boolean,
+               super_admin boolean, vista_id bigint, vista text)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if registrar then
+    update public.miembros set ultimo_ingreso = now() where user_id = (select auth.uid());
+  end if;
+  return query
+  select m.empresa_id, e.nombre, m.rol, m.activo, e.suspendida, public.es_super_admin(),
+         public.empresa_visible(), (select v.nombre from public.empresas v
+                                     where v.id = public.empresa_visible())
+    from public.miembros m join public.empresas e on e.id = m.empresa_id
+   where m.user_id = (select auth.uid());
+end;
+$$;
+revoke execute on function public.mi_membresia(boolean) from public, anon;
+grant execute on function public.mi_membresia(boolean) to authenticated;
+
+-- El super administrador elige qué empresa mirar (D2); la suya, para volver.
+create or replace function public.ver_empresa(empresa bigint)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.es_super_admin() then
+    raise exception 'Solo el super administrador puede ver otras empresas.' using errcode = '42501';
+  end if;
+  if not exists (select 1 from public.empresas where id = empresa) then
+    raise exception 'Esa empresa no existe.' using errcode = '23503';
+  end if;
+  insert into public.super_admin_vista (user_id, empresa_id)
+  values ((select auth.uid()), empresa)
+  on conflict (user_id) do update set empresa_id = excluded.empresa_id;
+end;
+$$;
+revoke execute on function public.ver_empresa(bigint) from public, anon;
+grant execute on function public.ver_empresa(bigint) to authenticated;
+
+-- Migraciones que corren una sola vez: quedan anotadas acá (sin acceso para la app).
+create table if not exists public.migraciones (
+    nombre     text primary key,
+    aplicada   timestamptz not null default now()
+);
+alter table public.migraciones enable row level security;
+revoke all on public.migraciones from anon, authenticated;
+
+-- Migración (una sola vez): los usuarios que ya existían pasan a Atrium Studio.
+-- Queda anotada, así volver a correr este archivo nunca suma a nadie después
+-- (ni en una instalación nueva, que la anota sin usuarios: solo se entra por
+-- invitación).
+insert into public.miembros (user_id, empresa_id, rol)
+select u.id, (select min(id) from public.empresas), 'usuario'
+  from auth.users u
+ where not exists (select 1 from public.migraciones where nombre = 'mt01_miembros')
+   and not exists (select 1 from public.miembros m where m.user_id = u.id);
+insert into public.migraciones (nombre) values ('mt01_miembros') on conflict do nothing;
+
+-- El super administrador es siempre administrador de su propia empresa: al darlo
+-- de alta en super_admins (o al volver a correr este archivo) pasa a «admin».
+create or replace function public.super_admin_es_admin()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  update public.miembros set rol = 'admin' where user_id = new.user_id and rol <> 'admin';
+  return new;
+end;
+$$;
+revoke execute on function public.super_admin_es_admin() from public, anon, authenticated;
+drop trigger if exists super_admins_es_admin on public.super_admins;
+create trigger super_admins_es_admin
+    after insert on public.super_admins
+    for each row execute function public.super_admin_es_admin();
+update public.miembros m set rol = 'admin'
+ where m.rol <> 'admin' and exists (select 1 from public.super_admins s where s.user_id = m.user_id);
+
+-- TRUNCATE, REFERENCES y TRIGGER no pasan por RLS: ningún cliente los necesita
+-- (Supabase los otorga por defecto a anon y authenticated en cada tabla nueva).
+revoke truncate, references, trigger on all tables in schema public from anon, authenticated;

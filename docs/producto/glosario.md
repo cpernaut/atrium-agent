@@ -22,7 +22,12 @@ Convención: el código (funciones, módulos, docstrings) está en inglés, pero
 | **Normativa** | Códigos de edificación municipales cargados en `docs/` e indexados. | Chroma, colección `obra` |
 | **Agente** | El asistente de chat. Responde normativa y lee o escribe obras con herramientas. | `atrium/rag.py` · `atrium/obra_tools.py` |
 | **Propuesta (del agente)** | Lo que el agente quiere guardar (nota, avance/estado, gasto, proveedor), mostrado en palabras bajo su respuesta con «Confirmar» y «Cancelar». El agente nunca guarda sin ese clic. Estados: pendiente, confirmada, cancelada, fallida. | `atrium/propuestas.py` · `propuesta_confirmar_*` |
-| **Equipo** | Los usuarios con login. Todos ven y editan todas las obras. | rol `authenticated` en RLS |
+| **Empresa** | Un estudio o constructora que usa la app. Cada obra, rubro y proveedor es de una empresa, y cada usuario ve solo los de la suya (MT-01). | `empresas` · `empresa_id` · `mi_empresa()` |
+| **Miembro** | Un usuario dentro de su empresa, con su rol (Administrador o Usuario) y su estado (activo o desactivado). Un usuario está en una sola empresa. | `miembros` · `rol` `admin`/`usuario` · `activo` |
+| **Super administrador** | Quien administra la plataforma: da de alta empresas y fija su cupo. Ve los datos de cualquier empresa en modo lectura («Ver empresa»). | `super_admins` · `es_super_admin()` · `ver_empresa()` |
+| **Cupo de usuarios** | Cuántos usuarios activos puede tener una empresa, administradores incluidos. Las invitaciones pendientes no ocupan lugar. | `empresas.cupo` |
+| **Modo lectura** | Lo que ve el super administrador cuando mira otra empresa: puede leer todo, pero no cargar ni editar. | `empresa_visible()` · `puede_escribir()` |
+| **Equipo** | Los usuarios de una misma empresa: ven y editan todas las obras de su empresa. | rol `authenticated` + RLS por empresa |
 
 ## Presupuesto y gastos (F-03)
 
