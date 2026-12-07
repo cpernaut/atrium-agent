@@ -87,6 +87,13 @@ select pg_temp.como('authenticated', '00000000-0000-0000-0000-0000000000f2');
 select pg_temp.falla($$select public.desactivar_miembro('00000000-0000-0000-0000-0000000000f2')$$, '23514');
 select pg_temp.falla($$select public.cambiar_rol_miembro('00000000-0000-0000-0000-0000000000f2', 'usuario')$$, '23514');
 select pg_temp.ok(true, 'MT-CA-10: el único administrador activo no puede desactivarse ni quitarse el rol');
+reset role;
+select pg_temp.como('authenticated', '00000000-0000-0000-0000-00000000000a');
+select pg_temp.falla($$select public.desactivar_miembro('00000000-0000-0000-0000-00000000000a')$$, '23514');
+reset role;
+select pg_temp.ok((select activo from public.miembros where user_id = '00000000-0000-0000-0000-00000000000a'),
+  'MT-H6: nadie se desactiva a sí mismo, aunque haya otro administrador');
+select pg_temp.como('authenticated', '00000000-0000-0000-0000-0000000000f2');
 select public.cambiar_rol_miembro('00000000-0000-0000-0000-00000000000c', 'admin');
 select public.cambiar_rol_miembro('00000000-0000-0000-0000-0000000000f2', 'usuario');
 reset role;

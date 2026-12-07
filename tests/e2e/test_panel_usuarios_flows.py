@@ -113,6 +113,16 @@ def test_mt_h6_desactivar_pide_confirmacion(e2e, equipo):
     assert not _usuario(equipo, "u-juan")["activo"]
 
 
+def test_mt_h6_nadie_se_desactiva_a_si_mismo(e2e, equipo):
+    """MT-H6: en la fila propia no hay «Desactivar»; dice que se lo pida a otro
+    administrador."""
+
+    at = _abrir(e2e)
+
+    assert not any(b.key == "usuario_desactivar_u-caro" for b in at.button)
+    assert "Para desactivarte, pedíselo a otro administrador." in texts(at)
+
+
 def test_mt_h6_reactivar(e2e, equipo):
     """MT-H6: un usuario desactivado se reactiva (con confirmación) si hay lugar."""
 

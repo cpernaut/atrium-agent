@@ -1830,7 +1830,8 @@ grant execute on function public.puede_recuperar(text) to service_role;
 -- --------------------------------------------------------------------------- --
 -- El administrador ve a la gente de su empresa (con su mail, que vive en
 -- auth.users) y la desactiva, reactiva o le cambia el rol. Reglas:
--- - la empresa conserva siempre al menos un administrador activo (MT-CA-10);
+-- - la empresa conserva siempre al menos un administrador activo (MT-CA-10), y
+--   nadie se desactiva a sí mismo (MT-H6);
 -- - al super administrador no se lo toca desde el panel (solo por SQL);
 -- - reactivar respeta el cupo (D4, D7; además lo cuida miembros_respeta_cupo).
 -- Cada cambio bloquea la fila de la empresa: dos cambios simultáneos no dejan
@@ -1871,6 +1872,10 @@ begin
   -- Bloquea la empresa (y después la fila): los cambios de una empresa van de a uno.
   perform 1 from public.empresas e where e.id = m.empresa_id for update;
   select * into m from public.miembros where user_id = p_user for update;
+  -- Otra vez, ya con el bloqueo: mientras esperaba le pudieron quitar el rol.
+  if not public.es_admin_de(m.empresa_id) then
+    raise exception 'Ya no sos administrador de esta empresa.' using errcode = '42501';
+  end if;
   if exists (select 1 from public.super_admins s where s.user_id = p_user) then
     raise exception 'Al super administrador no se lo cambia desde el panel.' using errcode = '42501';
   end if;
@@ -1901,6 +1906,10 @@ as $$
 declare
   m public.miembros%rowtype := public.miembro_a_gestionar(p_user);
 begin
+  if p_user = (select auth.uid()) then
+    raise exception 'No podés desactivarte a vos mismo: pedíselo a otro administrador.'
+      using errcode = '23514';
+  end if;
   if not m.activo then
     raise exception 'Ese usuario ya está desactivado.' using errcode = '23514';
   end if;

@@ -183,7 +183,9 @@ def _fila_usuario(u: dict, lleno: bool) -> None:
         if u.get("super_admin"):
             return  # only by SQL: nobody locks the super administrador out from here
         if u["activo"]:
-            if c2.button("Desactivar", key=f"usuario_desactivar_{uid}", width="stretch"):
+            if u.get("soy_yo"):
+                c2.caption("Para desactivarte, pedíselo a otro administrador.")
+            elif c2.button("Desactivar", key=f"usuario_desactivar_{uid}", width="stretch"):
                 _pedir_confirmacion("desactivar", u)
         elif c2.button(
             "Reactivar",
@@ -252,11 +254,6 @@ def _dialogo_confirmar(supabase, usuarios: list[dict]) -> None:
         texto = (
             "Vas a dejar de ver 👥 Equipo y de poder invitar. "
             "Otro administrador te lo puede devolver."
-        )
-    elif propio and accion == "desactivar":
-        texto = (
-            "Te vas a quedar afuera de la app: no vas a poder entrar más hasta que "
-            "otro administrador te reactive."
         )
 
     @st.dialog(titulo, on_dismiss=_no_confirmar)

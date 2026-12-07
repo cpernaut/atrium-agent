@@ -110,6 +110,7 @@ escapado y errores de Resend).
 | MT-H6 | El administrador abre 👥 Equipo | Ve a cada persona con rol, estado en palabras (Activo, Desactivado) y último ingreso, junto con las invitaciones pendientes |
 | MT-H6 | «Mostrar»: Activos, Desactivados, Pendientes | Cada filtro muestra solo lo suyo |
 | MT-H6 | «Desactivar», primero «Volver» y después confirmar | Explica qué pasa; con «Volver» no cambia nada; al confirmar queda desactivado |
+| MT-H6 | La fila propia | Sin «Desactivar»: se lo pide a otro administrador |
 | MT-H6 | «Reactivar» con lugar | Queda activo de nuevo |
 | MT-CA-13 | «Reactivar» con el cupo lleno | El botón está deshabilitado |
 | MT-H6 | «Hacer administrador» y «Quitar administrador» | Cambia el rol, con confirmación |
@@ -274,10 +275,11 @@ el límite diario ni el de 3 recuperaciones por hora.
 de su empresa (con sus mails) y la de ninguna otra; desactiva, reactiva y cambia
 roles, nunca del super administrador ni de otra empresa; un usuario común no puede
 nada de eso salteando la app; bajar el cupo no desactiva a nadie pero impide
-reactivar; el único administrador activo no se desactiva ni se quita el rol; y el
-super administrador gestiona cualquier empresa. Con dos conexiones
+reactivar; el único administrador activo no se desactiva ni se quita el rol; nadie se
+desactiva a sí mismo; y el super administrador gestiona cualquier empresa. Con dos conexiones
 (`tests/sql/test_concurrencia_mt1c.sh`): dos administradores que se quitan el rol
-a la vez no dejan a la empresa sin ninguno.
+a la vez no dejan a la empresa sin ninguno, y a quien le quitan el rol mientras
+espera ya no puede gestionar a nadie.
 
 ## E2E real — reglas de la base (Supabase)
 
