@@ -250,7 +250,7 @@ escribir) y vuelve a la suya; sin login no se ven empresas ni miembros.
 | LIVE-30 | Proveedores | Gasto o calificación nueva para un proveedor eliminado, salteando la app | Rechazados; el gasto que ya lo tenía lo conserva |
 | LIVE-31 | Texto limpio | Nota con un carácter invisible o con [[ ]], salteando la app | Rechazada; un texto normal sí se guarda (#53) |
 | LIVE-33 | Multiempresa | Un usuario de otra empresa busca y edita la obra, la bitácora y los proveedores de A | No los ve ni los modifica; B, de la empresa de A, sí los ve (MT-CA-1) |
-| LIVE-34 | Multiempresa | Sumarse a otra empresa, subir el cupo, hacerse super administrador o mirar otra empresa | Rechazado o sin efecto; sin login no se ve ninguna empresa |
+| LIVE-34 | Multiempresa | Sumarse a otra empresa, subir el cupo, hacerse super administrador o mirar otra empresa | Rechazado o sin efecto; sin login no se puede consultar ninguna empresa |
 | LIVE-35 | Multiempresa | Las herramientas del agente de otra empresa buscan la obra de A | No la encuentran (MT-CA-2) |
 | LIVE-32 | Ítems por unidad | Total que no es cantidad × precio, o unidad fuera de la lista, salteando la app | Rechazados; un cambio consistente sí se guarda (#55, F-03-CA-46) |
 

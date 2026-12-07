@@ -36,7 +36,7 @@ def test_live_33_otra_empresa_no_ve_ni_toca_los_datos(users, obra_de_a):
 
 def test_live_34_nadie_se_da_permisos(users):
     """LIVE-34 (MT-01): un usuario no puede sumarse a otra empresa, subir el cupo, hacerse
-    super administrador ni mirar otra empresa; sin login no se ve ninguna empresa."""
+    super administrador ni mirar otra empresa; sin login no se puede consultar ninguna empresa."""
 
     c = users.c.client
     with pytest.raises(APIError):
@@ -50,7 +50,8 @@ def test_live_34_nadie_se_da_permisos(users):
     propias = empresas.list_empresas(c)
     assert [e["id"] for e in propias] == [users.otra]
     assert c.table("empresas").select("cupo").eq("id", users.otra).execute().data[0]["cupo"] == 10
-    assert anon_client().table("empresas").select("id").execute().data == []
+    with pytest.raises(APIError):  # sin login, ni siquiera se puede consultar
+        anon_client().table("empresas").select("id").execute()
     m = empresas.entrar(c)
     assert (m.empresa_id, m.rol, m.super_admin) == (users.otra, "usuario", False)
 

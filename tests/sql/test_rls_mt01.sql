@@ -180,8 +180,18 @@ update public.miembros set activo = true where user_id = '00000000-0000-0000-000
 
 -- ----- sin login -----
 select pg_temp.como('anon', null);
-select pg_temp.ok(
-  (select count(*) from public.empresas) = 0 and (select count(*) from public.miembros) = 0,
-  'MT LIVE: sin login no se ven empresas ni miembros');
+select pg_temp.falla($$select * from public.empresas$$, '42501');
+select pg_temp.falla($$select * from public.miembros$$, '42501');
 select pg_temp.falla($$select * from public.mi_membresia()$$, '42501');
 reset role;
+select pg_temp.ok(
+  not exists (select 1 from pg_tables t, (values ('anon'), ('authenticated')) r(rol)
+               where t.schemaname = 'public'
+                 and (has_table_privilege(r.rol, format('public.%I', t.tablename), 'TRUNCATE')
+                      or has_table_privilege(r.rol, format('public.%I', t.tablename), 'TRIGGER'))),
+  'MT-01: ningún cliente (con o sin login) puede vaciar una tabla con TRUNCATE');
+select pg_temp.ok(
+  not has_table_privilege('authenticated', 'public.miembros', 'INSERT')
+  and not has_table_privilege('authenticated', 'public.empresas', 'UPDATE')
+  and has_table_privilege('authenticated', 'public.miembros', 'SELECT'),
+  'MT-01: empresas y miembros son de solo lectura para la app');

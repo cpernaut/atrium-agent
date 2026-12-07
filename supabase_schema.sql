@@ -156,7 +156,9 @@ drop policy if exists "miembros: el propio o todos (super admin)" on public.miem
 create policy "miembros: el propio o todos (super admin)" on public.miembros
     for select to authenticated using (user_id = (select auth.uid()) or public.es_super_admin());
 revoke all on public.super_admins, public.super_admin_vista from anon, authenticated;
-revoke insert, update, delete on public.empresas, public.miembros from anon, authenticated;
+-- Solo lectura (RLS); TRUNCATE no pasa por RLS, así que se revoca todo.
+revoke all on public.empresas, public.miembros from anon, authenticated;
+grant select on public.empresas, public.miembros to authenticated;
 
 -- Los rubros con los que arranca cada empresa (los 18 de siempre).
 create or replace function public.rubros_iniciales()
@@ -1289,3 +1291,7 @@ insert into public.miembros (user_id, empresa_id, rol)
 select u.id, (select min(id) from public.empresas), 'usuario'
   from auth.users u
  where not exists (select 1 from public.miembros);
+
+-- TRUNCATE, REFERENCES y TRIGGER no pasan por RLS: ningún cliente los necesita
+-- (Supabase los otorga por defecto a anon y authenticated en cada tabla nueva).
+revoke truncate, references, trigger on all tables in schema public from anon, authenticated;
