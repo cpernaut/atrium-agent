@@ -313,6 +313,7 @@ def cambiar_rol(client: Client, user_id: str, rol: str) -> None:
 # MT-1d · Panel de empresas (super administrador)
 # --------------------------------------------------------------------------- #
 CUPO_MINIMO, CUPO_MAXIMO = 1, 100
+ESPACIO_MINIMO, ESPACIO_MAXIMO = 50, 50_000  # MB for files (F-05, D13)
 
 
 def validar_empresa(nombre: Any, cupo: Any) -> tuple[str, int]:
@@ -352,13 +353,23 @@ def crear_empresa(client: Client, nombre: Any, cupo: Any) -> int:
         raise EmpresasError(_mensaje(exc)) from exc
 
 
-def editar_empresa(client: Client, empresa_id: int, nombre: Any, cupo: Any) -> None:
-    """A cupo below the active users is accepted: nobody is deactivated (D7)."""
+def editar_empresa(
+    client: Client, empresa_id: int, nombre: Any, cupo: Any, espacio_mb: Any = None
+) -> None:
+    """A cupo below the active users is accepted: nobody is deactivated (D7). The same
+    with the space for files (F-05, D13): nothing is deleted, but no more uploads."""
 
     limpio, numero = validar_empresa(nombre, cupo)
-    _cambio(
-        client, "editar_empresa", {"p_id": int(empresa_id), "p_nombre": limpio, "p_cupo": numero}
-    )
+    params: dict[str, Any] = {"p_id": int(empresa_id), "p_nombre": limpio, "p_cupo": numero}
+    if espacio_mb is not None:
+        try:
+            espacio = int(espacio_mb)
+        except (TypeError, ValueError):
+            raise EmpresasError("El espacio tiene que ser un número de MB.") from None
+        if not ESPACIO_MINIMO <= espacio <= ESPACIO_MAXIMO:
+            raise EmpresasError("El espacio tiene que ser de 50 a 50.000 MB.")
+        params["p_espacio_mb"] = espacio
+    _cambio(client, "editar_empresa", params)
 
 
 def suspender_empresa(client: Client, empresa_id: int, suspendida: bool) -> None:

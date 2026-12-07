@@ -90,13 +90,31 @@ def test_mt_h2_editar_nombre_y_cupo(e2e, plataforma):
 
     assert (
         "editar_empresa",
-        {"p_id": 2, "p_nombre": "Constructora del Sur", "p_cupo": 1},
+        {"p_id": 2, "p_nombre": "Constructora del Sur", "p_cupo": 1, "p_espacio_mb": 500},
     ) in plataforma.rpc_calls
-    assert "«Constructora del Sur» quedó con cupo de 1 usuarios." in texts(at)
+    assert "«Constructora del Sur» quedó con cupo de 1 usuarios y 500 MB para archivos." in texts(
+        at
+    )
 
     plataforma.resumen[1]["activos"] = 2
     at = at.run()
     assert "Tiene 2 usuarios activos y un cupo de 1: nadie queda afuera" in texts(at)
+
+
+def test_d13_espacio_de_archivos_por_empresa(e2e, plataforma):
+    """F-05 D13: la super administradora ve cuánto espacio usa cada empresa y se lo
+    cambia como el cupo."""
+
+    plataforma.resumen[1].update(espacio_mb=500, usado_bytes=120 * 1024 * 1024)
+    at = _abrir(e2e)
+    assert any("120 MB de 500 MB" in x.label for x in at.expander)
+
+    at.number_input(key="empresa_espacio_2").set_value(2000)
+    at = at.button(key="FormSubmitter:empresa_editar_2-Guardar cambios").click().run()
+
+    esperado = {"p_id": 2, "p_nombre": "Constructora Sur", "p_cupo": 3, "p_espacio_mb": 2000}
+    assert ("editar_empresa", esperado) in plataforma.rpc_calls
+    assert "y 2.000 MB para archivos." in texts(at)
 
 
 def test_mt_h3_invitar_al_administrador_de_una_empresa(e2e, plataforma):

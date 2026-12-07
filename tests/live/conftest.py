@@ -115,6 +115,12 @@ def cleanup(admin: Client, user_ids: list[str], empresas_ids: list[int] = ()) ->
         admin.table("invitaciones").delete().eq("empresa_id", empresa_id).execute()
     for user_id in user_ids:
         admin.table("invitaciones").delete().eq("creado_por", user_id).execute()
+    # F-05a: Storage objects are not removed by the obra's cascade (only the rows).
+    for user_id in user_ids:
+        filas = admin.table("archivos").select("ruta").eq("creado_por", user_id).execute().data
+        rutas = [f["ruta"] for f in filas or []]
+        if rutas:
+            admin.storage.from_("archivos-obra").remove(rutas)
     for user_id in user_ids:
         admin.table("obras").delete().eq("creado_por", user_id).execute()
         admin.table("proveedores").delete().eq("creado_por", user_id).execute()

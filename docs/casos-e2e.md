@@ -133,6 +133,30 @@ escapado y errores de Resend).
 | MT-H2 | La empresa propia | Sin «Suspender» |
 | MT-H2 | Un administrador de empresa | No tiene 🗂️ Empresas ni la abre con el link |
 
+## E2E simulado — F-05a Archivos de obra (`tests/e2e/test_archivos_flows.py`, #22)
+
+| ID | Caso | Resultado esperado |
+| --- | --- | --- |
+| F-05-CA-1 | Subir una foto del celular (con GPS) como Foto | Aparece en la galería con fecha y autor, reducida y sin metadatos |
+| F-05-CA-6 | Elegir un SVG o un DOCM (aun forzándolo), un PDF de más de 50 MB y un CSV que es HTML | SVG y DOCM no se pueden elegir; los otros se rechazan con su motivo; no se sube nada |
+| F-05-CA-7 | Elegir un PDF, un «PDF» que es un ejecutable y una foto a la vez | «2 archivos subidos.» y «No se subió «falso.pdf»: …» con el motivo |
+| F-05-CA-3 | Un PDF como Comprobante vinculado a un gasto | Figura en Documentos › Comprobante con el gasto al que pertenece |
+| F-05-CA-2 | Una foto vinculada a una nota de la bitácora | Se ve a qué nota pertenece |
+| F-05-CA-4 | Una cotización en Excel vinculada a un ítem del presupuesto | Se guarda con ese ítem, se ve a cuál pertenece y se descarga |
+| F-05-CA-5 | Un plano en PDF y otro en DWG | El PDF se abre en una pestaña nueva; el DWG se descarga |
+| F-05-CA-8 | Archivar (con confirmación) y restaurar | Deja de verse, sigue guardado y vuelve |
+| F-05-CA-9 | Falla la subida a Storage | Se avisa; el archivo no aparece ni ocupa espacio (queda `fallido`) |
+| F-05-CA-10 | Un nombre de archivo con Markdown | Se muestra como texto, sin links |
+| D13 | Abrir la pestaña Archivos | «Usaste X de Y del espacio de la empresa.» |
+| D13 | La super administradora en 🗂️ Empresas | Ve «usado de espacio» por empresa y lo cambia como el cupo |
+| — | «Subir» sin elegir archivos | Explica qué falta |
+
+Los rechazos de contenido (SVG, DOCM, macros, HTML disfrazado de CSV, más de 50 MB, contenido que no
+coincide con la extensión; DOC y XLS reales con y sin macros, en
+`tests/archivos_reales/`) y la conversión de fotos (HEIC real, orientación,
+transparencia, sin EXIF) se prueban además archivo por archivo en
+`tests/test_archivos.py`.
+
 ## E2E simulado — SEG-01 Revisión de lo que se guarda (`tests/e2e/test_sanidad_flows.py`, #53)
 
 | ID | Caso | Resultado esperado |
@@ -302,6 +326,18 @@ a nadie pero impide invitar; la propia empresa no se suspende; con la empresa
 suspendida sus usuarios no ven nada, no se borra nada y al reactivarla vuelven
 a verlo.
 
+**F-05a** (`tests/sql/test_f05a.sql`): la tabla `archivos` y Storage solo para la
+empresa de la obra (otra empresa y sin login no ven filas ni objetos); solo se sube
+a Storage una ruta registrada antes por la misma persona, y no se pisa un objeto;
+`listo` exige el objeto con el tamaño registrado; la ruta tiene que ser
+`empresa/obra/uuid.ext` de esa obra; el vínculo es uno solo y de la misma obra (no
+anulado); tipo, extensión y tamaño dentro de la lista; nombre y descripción
+limpios (SEG-01); lo no confirmado (subiendo o fallido) no lo ve ni descarga
+nadie del equipo; el autor lo pone la base; al pasar el espacio de la empresa se
+rechaza con su motivo; una subida vencida (más de una hora) no se sube ni se
+confirma, y lo que llegó a Storage sigue contando aunque no se confirme; y solo el
+super administrador cambia el espacio.
+
 ## E2E real — reglas de la base (Supabase)
 
 | ID | Área | Caso | Resultado esperado |
@@ -344,6 +380,7 @@ a verlo.
 | LIVE-37 | Invitaciones | Con el cupo lleno, invitar o sumar un miembro directo | Rechazado (MT-CA-6, D4) |
 | LIVE-38 | Panel de usuarios | El administrador lista, desactiva y reactiva; un usuario común, otra empresa y alguien sin login lo intentan; el único administrador se quita el rol | Solo el administrador ve y cambia a su gente; lo demás se rechaza (MT-H6, MT-CA-10, MT-CA-11) |
 | LIVE-39 | Panel de empresas | Un administrador de empresa y alguien sin login intentan ver, crear, editar o suspender empresas | Todo rechazado; nada cambia (MT-H2) |
+| LIVE-40 | Archivos de obra | A sube una foto; B la abre con el enlace firmado; otra empresa y sin login la buscan; se sube a Storage algo no registrado o se pisa uno existente; se marca «listo» sin archivo; B busca uno que A subió sin confirmar; otra empresa registra en la obra de A; B archiva | Solo el equipo de la obra la ve y la baja, y solo si está confirmada; todo lo demás se rechaza; archivada deja de listarse pero sigue (F-05a) |
 | LIVE-32 | Ítems por unidad | Total que no es cantidad × precio, o unidad fuera de la lista, salteando la app | Rechazados; un cambio consistente sí se guarda (#55, F-03-CA-46) |
 
 ## Regresión diaria — toda la app contra Supabase (`tests/live/test_regresion_live.py`)

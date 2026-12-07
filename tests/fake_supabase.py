@@ -17,7 +17,44 @@ _DEFAULTS = {
     "presupuesto_items": {"anulado": False, "es_imprevistos": False, "unidad": "global"},
     "gastos": {"anulado": False},
     "proveedores": {"archivado": False, "rubro_ids": []},
+    "archivos": {
+        "estado": "subiendo",
+        "archivado": False,
+        "fecha": date.today().isoformat(),
+        "autor": "caro@atrium.test",
+        "bitacora_id": None,
+        "gasto_id": None,
+        "presupuesto_item_id": None,
+        "descripcion": None,
+    },
 }
+
+
+class FakeStorage:
+    """Supabase Storage (F-05): ``objetos[ruta] = (bytes, content-type)``."""
+
+    def __init__(self):
+        self.objetos: dict[str, tuple[bytes, str]] = {}
+        self.falla_subida: str | None = None  # message to raise on upload
+
+    def from_(self, bucket):
+        storage = self
+
+        class _Bucket:
+            def upload(self, path, file, file_options=None):
+                if storage.falla_subida:
+                    raise RuntimeError(storage.falla_subida)
+                storage.objetos[path] = (bytes(file), (file_options or {}).get("content-type", ""))
+                return SimpleNamespace(path=path)
+
+            def create_signed_url(self, path, expires_in, options=None):
+                descarga = (options or {}).get("download")
+                url = f"https://storage.test/{bucket}/{path}?token=t&exp={expires_in}"
+                if descarga:
+                    url += f"&download={descarga}"
+                return {"signedURL": url, "signedUrl": url}
+
+        return _Bucket()
 
 
 def _sort_key(value):
@@ -141,19 +178,27 @@ class FakeSupabase:
         # MT-1b: cupo of the signed-in user's empresa and its active users.
         self.cupo, self.activos = 5, 1
         self.functions = FakeFunctions()
+        self.storage = FakeStorage()
+        self.espacio_mb, self.usado_bytes = 500, 0
         self.rpc_calls: list[tuple[str, dict]] = []
         self.rpcs = {
             "mi_membresia": lambda _p: [dict(self.membresia)] if self.membresia else [],
             "ver_empresa": self._ver_empresa,
             "cupo_empresa": lambda _p: [{"cupo": self.cupo, "activos": self.activos}],
             "usuarios_empresa": lambda _p: [dict(u) for u in self.usuarios],
+            "espacio_archivos": lambda _p: [
+                {"usado_bytes": self.usado_bytes, "espacio_mb": self.espacio_mb}
+            ],
             "desactivar_miembro": lambda p: self._miembro(p, activo=False),
             "reactivar_miembro": lambda p: self._miembro(p, activo=True),
             "cambiar_rol_miembro": lambda p: self._miembro(p, rol=p["p_rol"]),
             "empresas_resumen": lambda _p: [dict(e) for e in self.resumen],
             "crear_empresa": self._crear_empresa,
             "editar_empresa": lambda p: self._empresa(
-                p["p_id"], nombre=p["p_nombre"], cupo=p["p_cupo"]
+                p["p_id"],
+                nombre=p["p_nombre"],
+                cupo=p["p_cupo"],
+                **({"espacio_mb": p["p_espacio_mb"]} if "p_espacio_mb" in p else {}),
             ),
             "suspender_empresa": lambda p: self._empresa(p["p_id"], suspendida=p["p_suspendida"]),
         }
