@@ -9,7 +9,15 @@ class Recorder:
     def __init__(self):
         self.calls = []
         self.deleted_users = []
+        self.removed = []
         self.auth = type("A", (), {"admin": self})()
+        recorder = self
+
+        class Bucket:
+            def remove(self, rutas):
+                recorder.removed.extend(rutas)
+
+        self.storage = type("S", (), {"from_": lambda _, bucket: Bucket()})()
 
     def delete_user(self, user_id):
         self.deleted_users.append(user_id)
@@ -20,6 +28,11 @@ class Recorder:
 
         class Q:
             def __getattr__(_, method):
+                if method == "execute":
+                    # Only this user's archivos come back (the filter is checked below).
+                    rutas = [{"ruta": f"1/1/{name}.jpg"}] if name == "archivos" else []
+                    return lambda: type("R", (), {"data": rutas})()
+
                 def step(*args):
                     chain.append((method, args))
                     return Q()
@@ -45,6 +58,12 @@ def test_cleanup_borra_solo_lo_de_sus_usuarios():
         )
         assert not any(method in ("like", "ilike") for method, _ in chain), chain
     assert admin.deleted_users == ["u-a", "u-b"]
+    # F-05a: Storage objects only of the archivos those users created.
+    lecturas = [c for c in admin.calls if c[0] == ("table", "archivos") and ("delete", ()) not in c]
+    assert lecturas and all(
+        ("eq", ("creado_por", u)) in c for c, u in zip(lecturas, ["u-a", "u-b"], strict=True)
+    )
+    assert admin.removed == ["1/1/archivos.jpg", "1/1/archivos.jpg"]
 
 
 def test_cleanup_sin_usuarios_no_borra_nada():
