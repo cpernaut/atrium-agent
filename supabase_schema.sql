@@ -80,7 +80,11 @@ stable
 security definer
 set search_path = ''
 as $$
-    select exists (select 1 from public.super_admins where user_id = (select auth.uid()))
+    -- Solo mientras siga activo en una empresa no suspendida (MT-CA-9).
+    select exists (select 1 from public.super_admins s
+                     join public.miembros m on m.user_id = s.user_id
+                     join public.empresas e on e.id = m.empresa_id
+                    where s.user_id = (select auth.uid()) and m.activo and not e.suspendida)
 $$;
 
 -- La empresa del usuario logueado: solo si está activo y su empresa no está
@@ -1302,6 +1306,27 @@ select u.id, (select min(id) from public.empresas), 'usuario'
  where not exists (select 1 from public.migraciones where nombre = 'mt01_miembros')
    and not exists (select 1 from public.miembros m where m.user_id = u.id);
 insert into public.migraciones (nombre) values ('mt01_miembros') on conflict do nothing;
+
+-- El super administrador es siempre administrador de su propia empresa: al darlo
+-- de alta en super_admins (o al volver a correr este archivo) pasa a «admin».
+create or replace function public.super_admin_es_admin()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  update public.miembros set rol = 'admin' where user_id = new.user_id and rol <> 'admin';
+  return new;
+end;
+$$;
+revoke execute on function public.super_admin_es_admin() from public, anon, authenticated;
+drop trigger if exists super_admins_es_admin on public.super_admins;
+create trigger super_admins_es_admin
+    after insert on public.super_admins
+    for each row execute function public.super_admin_es_admin();
+update public.miembros m set rol = 'admin'
+ where m.rol <> 'admin' and exists (select 1 from public.super_admins s where s.user_id = m.user_id);
 
 -- TRUNCATE, REFERENCES y TRIGGER no pasan por RLS: ningún cliente los necesita
 -- (Supabase los otorga por defecto a anon y authenticated en cada tabla nueva).

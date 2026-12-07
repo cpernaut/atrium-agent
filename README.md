@@ -90,8 +90,9 @@ streamlit run app.py
    empresa «Atrium Studio». Hasta que estén las invitaciones (MT-1b), un usuario
    nuevo se crea en Authentication → Users y se suma a su empresa por SQL:
    `insert into public.miembros (user_id, empresa_id, rol) values ('<id>', <empresa>, 'usuario');`
-   El super administrador también se carga solo por SQL:
-   `insert into public.super_admins (user_id) values ('<id>');`
+   El super administrador también se carga solo por SQL, una vez que es miembro
+   de su empresa (queda automáticamente como administrador de ella):
+   `insert into public.super_admins (user_id) select id from auth.users where email = '<mail>';`
 3. Authentication → Sign In / Providers → desactivar **Allow new users to sign
    up**: solo se entra con una cuenta sumada a una empresa.
 

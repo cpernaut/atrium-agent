@@ -178,6 +178,24 @@ reset role;
 update public.empresas set suspendida = false where id = (select empresa from ids_atrium);
 update public.miembros set activo = true where user_id = '00000000-0000-0000-0000-00000000000e';
 
+-- El super administrador es administrador de su empresa.
+select pg_temp.ok(
+  (select rol from public.miembros where user_id = '00000000-0000-0000-0000-00000000000e') = 'admin',
+  'MT-01: el super administrador queda como administrador de su empresa');
+
+-- Desactivado, tampoco lee empresas ni miembros ajenos.
+update public.miembros set activo = false where user_id = '00000000-0000-0000-0000-00000000000e';
+select pg_temp.como('authenticated', '00000000-0000-0000-0000-00000000000e');
+select pg_temp.ok(
+  (select count(*) from public.empresas) = 0
+  and (select count(*) from public.miembros
+        where user_id <> '00000000-0000-0000-0000-00000000000e') = 0
+  and not public.es_super_admin(),
+  'MT-CA-9: un super administrador desactivado no lee empresas ni miembros');
+select pg_temp.falla($$select public.ver_empresa(1)$$, '42501');
+reset role;
+update public.miembros set activo = true where user_id = '00000000-0000-0000-0000-00000000000e';
+
 -- ----- sin login -----
 select pg_temp.como('anon', null);
 select pg_temp.falla($$select * from public.empresas$$, '42501');
