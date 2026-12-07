@@ -41,7 +41,8 @@ def test_live_34_nadie_se_da_permisos(users):
     c = users.c.client
     with pytest.raises(APIError):
         c.table("miembros").insert({"user_id": users.c.id, "empresa_id": users.empresa}).execute()
-    c.table("empresas").update({"cupo": 100}).eq("id", users.otra).execute()
+    with pytest.raises(APIError):  # empresas es de solo lectura para la app
+        c.table("empresas").update({"cupo": 100}).eq("id", users.otra).execute()
     with pytest.raises(APIError):
         c.table("super_admins").insert({"user_id": users.c.id}).execute()
     with pytest.raises(empresas.EmpresasError):

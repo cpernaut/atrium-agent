@@ -106,8 +106,9 @@ def cleanup(admin: Client, user_ids: list[str], empresas_ids: list[int] = ()) ->
     """
 
     # Rows that point at other users' rows first (B's rating of A's proveedor).
-    for user_id in user_ids:
-        for tabla in ("gastos", "presupuesto_items", "bitacora", "proveedor_calificaciones"):
+    # Table by table (all users' gastos before any item: B may log a gasto on A's item).
+    for tabla in ("gastos", "presupuesto_items", "bitacora", "proveedor_calificaciones"):
+        for user_id in user_ids:
             admin.table(tabla).delete().eq("creado_por", user_id).execute()
     for user_id in user_ids:
         admin.table("obras").delete().eq("creado_por", user_id).execute()
