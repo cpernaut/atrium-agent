@@ -255,6 +255,20 @@ escribir) y vuelve a la suya; sin login no se ven empresas ni miembros.
 | LIVE-35 | Multiempresa | Las herramientas del agente de otra empresa buscan la obra de A | No la encuentran (MT-CA-2) |
 | LIVE-32 | Ítems por unidad | Total que no es cantidad × precio, o unidad fuera de la lista, salteando la app | Rechazados; un cambio consistente sí se guarda (#55, F-03-CA-46) |
 
+## Regresión diaria — toda la app contra Supabase (`tests/live/test_regresion_live.py`)
+
+Corren junto con el resto de `tests/live` después de cada merge a `main` y todos
+los días a las 7:17 (Buenos Aires). Recorren la app como la usa el equipo, así un
+cambio que rompe un flujo entero (o que deja ver datos de otra empresa) salta
+aunque ninguna regla suelta lo cubra.
+
+| ID | Área | Caso | Resultado esperado |
+|---|---|---|---|
+| REG-01 | Recorrido | A carga una obra con nota de bitácora, ítem por m² (10 × 1.500), proveedor, gasto de 4.000 y calificación; B, de la misma empresa, la abre y suma otro gasto | B ve todo; la nota está firmada por A; el resumen da 4.000 gastado y luego 5.000; las compras del proveedor y su promedio coinciden |
+| REG-02 | Multiempresa | Un usuario de otra empresa busca y lee esa obra en cada tabla, e intenta agregarle notas, ítems, gastos y calificaciones o cambiarla | No ve nada (ni rubros, miembros ni empresas ajenas); todo intento se rechaza o no cambia nada |
+| REG-03 | Seguridad | Sin login, leer cada tabla de la app y crear obras o notas | No devuelve nada; se rechaza |
+| REG-04 | Agente | A le pregunta algo al agente | Queda en su historial; ni su socio ni otra empresa lo ven |
+
 ## Cómo ver los resultados
 
 Cada corrida en GitHub (Actions → la corrida → **Summary**) muestra un reporte:

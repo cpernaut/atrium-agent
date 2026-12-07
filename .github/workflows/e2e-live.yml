@@ -1,5 +1,8 @@
-# Suite E2E contra el Supabase REAL (tests/live). Se corre a mano:
-# GitHub → Actions → "E2E contra Supabase" → Run workflow.
+# Suite E2E contra el Supabase REAL (tests/live): la regresión de toda la app.
+# Corre sola después de cada merge a main (cada despliegue) y todos los días a la
+# mañana; también a mano: GitHub → Actions → "E2E contra Supabase" → Run workflow.
+# Si falla, GitHub le avisa por mail a quien mergeó o a la dueña del repo.
+# De paso mantiene despierto al Supabase gratis (se pausa tras una semana sin uso).
 #
 # Crea dos usuarios temporales y obras «[E2E] …», verifica RLS, restricciones
 # y registro cerrado, y borra todo al terminar (aunque algo falle).
@@ -11,6 +14,10 @@ name: E2E contra Supabase
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 10 * * *"  # 7:17 en Buenos Aires
 
 concurrency:
   group: e2e-live
