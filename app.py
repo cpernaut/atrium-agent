@@ -35,6 +35,7 @@ from langgraph.checkpoint.memory import MemorySaver  # noqa: E402
 from supabase import AuthApiError  # noqa: E402
 
 import cuenta_ui  # noqa: E402
+import empresas_ui  # noqa: E402
 import equipo_ui  # noqa: E402
 import navegacion  # noqa: E402
 import obras_ui  # noqa: E402
@@ -350,6 +351,11 @@ pagina = navegacion.construir(
     | (
         {navegacion.EQUIPO: lambda: equipo_ui.render_equipo_page(supabase)}
         if st.session_state.membresia.es_admin or st.session_state.membresia.super_admin
+        else {}
+    )
+    | (
+        {navegacion.EMPRESAS: lambda: empresas_ui.render_empresas_page(supabase)}
+        if st.session_state.membresia.super_admin
         else {}
     ),
     por_defecto=navegacion.OBRA,

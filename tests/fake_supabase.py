@@ -150,7 +150,26 @@ class FakeSupabase:
             "desactivar_miembro": lambda p: self._miembro(p, activo=False),
             "reactivar_miembro": lambda p: self._miembro(p, activo=True),
             "cambiar_rol_miembro": lambda p: self._miembro(p, rol=p["p_rol"]),
+            "empresas_resumen": lambda _p: [dict(e) for e in self.resumen],
+            "crear_empresa": self._crear_empresa,
+            "editar_empresa": lambda p: self._empresa(
+                p["p_id"], nombre=p["p_nombre"], cupo=p["p_cupo"]
+            ),
+            "suspender_empresa": lambda p: self._empresa(p["p_id"], suspendida=p["p_suspendida"]),
         }
+        # MT-1d: what empresas_resumen() returns to the super administrador.
+        self.resumen: list[dict] = [
+            {
+                "id": 1,
+                "nombre": "Atrium Studio",
+                "cupo": 10,
+                "suspendida": False,
+                "activos": 3,
+                "administradores": 1,
+                "pendientes": 0,
+                "es_la_mia": True,
+            }
+        ]
         # MT-1c: the people of the empresa, as usuarios_empresa() returns them.
         self.usuarios: list[dict] = [
             {
@@ -169,6 +188,26 @@ class FakeSupabase:
 
         usuario = next(u for u in self.usuarios if u["user_id"] == params["p_user"])
         usuario.update(cambios)
+        return None
+
+    def _crear_empresa(self, params):
+        nuevo = max(e["id"] for e in self.resumen) + 1
+        self.resumen.append(
+            {
+                "id": nuevo,
+                "nombre": params["p_nombre"],
+                "cupo": params["p_cupo"],
+                "suspendida": False,
+                "activos": 0,
+                "administradores": 0,
+                "pendientes": 0,
+                "es_la_mia": False,
+            }
+        )
+        return nuevo
+
+    def _empresa(self, empresa_id, **cambios):
+        next(e for e in self.resumen if e["id"] == empresa_id).update(cambios)
         return None
 
     def _ver_empresa(self, params):

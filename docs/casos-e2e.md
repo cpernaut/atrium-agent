@@ -120,6 +120,19 @@ escapado y errores de Resend).
 | MT-CA-11 | Un usuario que no es administrador | No ve el panel |
 | MT-H6 | Invitar desde el panel | Sigue andando («➕ Invitar usuario») |
 
+## E2E simulado — MT-1d Panel de empresas (`tests/e2e/test_panel_empresas_flows.py`, #58)
+
+| ID | Caso | Resultado esperado |
+| --- | --- | --- |
+| MT-H2 | La super administradora abre 🗂️ Empresas | Cada empresa con estado, «activos de cupo» e invitaciones pendientes; la suya marcada |
+| MT-CA-4 | Crear una empresa con cupo 3 | Aparece con «0 de 3» y avisa que no tiene administrador; el formulario queda vacío |
+| MT-H2 | Nombre muy corto o repetido | Se explica el motivo; lo escrito queda |
+| MT-H2 | Cambiar nombre y bajar el cupo por debajo de los activos (D7) | Se guarda y avisa que nadie queda afuera pero no se puede sumar gente |
+| MT-H3 | Invitar al administrador desde la empresa | Sale la invitación con rol administrador para esa empresa |
+| MT-H2 | Suspender (con confirmación) y reactivar | Explica que sus usuarios no entran y que no se borra nada |
+| MT-H2 | La empresa propia | Sin «Suspender» |
+| MT-H2 | Un administrador de empresa | No tiene 🗂️ Empresas ni la abre con el link |
+
 ## E2E simulado — SEG-01 Revisión de lo que se guarda (`tests/e2e/test_sanidad_flows.py`, #53)
 
 | ID | Caso | Resultado esperado |
@@ -281,6 +294,14 @@ desactiva a sí mismo; y el super administrador gestiona cualquier empresa. Con 
 a la vez no dejan a la empresa sin ninguno, y a quien le quitan el rol mientras
 espera ya no puede gestionar a nadie.
 
+**MT-1d** (`tests/sql/test_mt1d.sql`): solo el super administrador ve, crea,
+edita y suspende empresas (nadie más, ni salteando la app); la empresa nueva
+aparece con «0 de 3» y sus 18 rubros; nombre obligatorio, limpio y único sin
+importar mayúsculas, cupo de 1 a 100; un cupo menor que los activos no desactiva
+a nadie pero impide invitar; la propia empresa no se suspende; con la empresa
+suspendida sus usuarios no ven nada, no se borra nada y al reactivarla vuelven
+a verlo.
+
 ## E2E real — reglas de la base (Supabase)
 
 | ID | Área | Caso | Resultado esperado |
@@ -322,6 +343,7 @@ espera ya no puede gestionar a nadie.
 | LIVE-36 | Invitaciones | El administrador invita; un usuario común lo intenta; alguien busca el token; otra empresa y sin login miran; un usuario intenta aceptar | Solo el administrador invita; el token nunca se lee; nadie más ve la invitación; sin login el link muestra solo su empresa; aceptar lo hace solo el servidor; cancelada, el link lo dice |
 | LIVE-37 | Invitaciones | Con el cupo lleno, invitar o sumar un miembro directo | Rechazado (MT-CA-6, D4) |
 | LIVE-38 | Panel de usuarios | El administrador lista, desactiva y reactiva; un usuario común, otra empresa y alguien sin login lo intentan; el único administrador se quita el rol | Solo el administrador ve y cambia a su gente; lo demás se rechaza (MT-H6, MT-CA-10, MT-CA-11) |
+| LIVE-39 | Panel de empresas | Un administrador de empresa y alguien sin login intentan ver, crear, editar o suspender empresas | Todo rechazado; nada cambia (MT-H2) |
 | LIVE-32 | Ítems por unidad | Total que no es cantidad × precio, o unidad fuera de la lista, salteando la app | Rechazados; un cambio consistente sí se guarda (#55, F-03-CA-46) |
 
 ## Regresión diaria — toda la app contra Supabase (`tests/live/test_regresion_live.py`)

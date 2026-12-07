@@ -1973,3 +1973,129 @@ end;
 $$;
 revoke execute on function public.cambiar_rol_miembro(uuid, text) from public, anon;
 grant execute on function public.cambiar_rol_miembro(uuid, text) to authenticated;
+
+-- --------------------------------------------------------------------------- --
+-- MT-1d · Panel de empresas (#58)
+-- --------------------------------------------------------------------------- --
+-- Solo el super administrador da de alta empresas, les cambia el nombre y el
+-- cupo, y las suspende o reactiva. Nunca se borra una empresa. Su propia
+-- empresa no se puede suspender (se quedaría afuera de la plataforma).
+
+alter table public.empresas drop constraint if exists empresas_nombre_limpio;
+alter table public.empresas add constraint empresas_nombre_limpio
+    check (public.linea_limpia(nombre));
+
+create or replace function public.empresas_resumen()
+returns table (id bigint, nombre text, cupo int, suspendida boolean, activos int,
+               administradores int, pendientes int, es_la_mia boolean, created_at timestamptz)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    select e.id, e.nombre, e.cupo, e.suspendida,
+           (select count(*)::int from public.miembros m where m.empresa_id = e.id and m.activo),
+           (select count(*)::int from public.miembros m
+             where m.empresa_id = e.id and m.activo and m.rol = 'admin'),
+           (select count(*)::int from public.invitaciones i
+             where i.empresa_id = e.id and i.estado = 'pendiente' and i.vence >= now()),
+           e.id = public.mi_empresa(),
+           e.created_at
+      from public.empresas e
+     where public.es_super_admin()
+     order by lower(e.nombre)
+$$;
+revoke execute on function public.empresas_resumen() from public, anon;
+grant execute on function public.empresas_resumen() to authenticated;
+
+create or replace function public.validar_empresa(p_nombre text, p_cupo int, p_id bigint default null)
+returns text
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_nombre text := public.limpiar_linea(coalesce(p_nombre, ''));
+begin
+  if not public.es_super_admin() then
+    raise exception 'Solo el super administrador gestiona empresas.' using errcode = '42501';
+  end if;
+  if char_length(v_nombre) not between 2 and 120 then
+    raise exception 'El nombre tiene que tener entre 2 y 120 caracteres.' using errcode = '22023';
+  end if;
+  if p_cupo is null or p_cupo not between 1 and 100 then
+    raise exception 'El cupo tiene que ser de 1 a 100 usuarios.' using errcode = '22023';
+  end if;
+  if exists (select 1 from public.empresas e
+              where lower(btrim(e.nombre)) = lower(v_nombre) and e.id is distinct from p_id) then
+    raise exception 'Ya hay una empresa con ese nombre.' using errcode = '23505';
+  end if;
+  return v_nombre;
+end;
+$$;
+revoke execute on function public.validar_empresa(text, int, bigint) from public, anon, authenticated;
+
+-- MT-H2: alta. Arranca con los 18 rubros (empresas_sembrar_rubros) y sin usuarios.
+create or replace function public.crear_empresa(p_nombre text, p_cupo int)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_id bigint;
+begin
+  insert into public.empresas (nombre, cupo)
+  values (public.validar_empresa(p_nombre, p_cupo), p_cupo)
+  returning id into v_id;
+  return v_id;
+end;
+$$;
+revoke execute on function public.crear_empresa(text, int) from public, anon;
+grant execute on function public.crear_empresa(text, int) to authenticated;
+
+-- Nombre y cupo. Un cupo menor que los activos se acepta: no se desactiva a nadie,
+-- pero no se puede sumar gente hasta bajar de ese número (D7).
+create or replace function public.editar_empresa(p_id bigint, p_nombre text, p_cupo int)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_nombre text;
+begin
+  perform 1 from public.empresas where id = p_id for update;
+  if not found then
+    raise exception 'No encontré esa empresa.' using errcode = '23503';
+  end if;
+  v_nombre := public.validar_empresa(p_nombre, p_cupo, p_id);
+  update public.empresas set nombre = v_nombre, cupo = p_cupo where id = p_id;
+end;
+$$;
+revoke execute on function public.editar_empresa(bigint, text, int) from public, anon;
+grant execute on function public.editar_empresa(bigint, text, int) to authenticated;
+
+-- Suspender (sus usuarios no entran; no se borra nada) o reactivar.
+create or replace function public.suspender_empresa(p_id bigint, p_suspendida boolean)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.es_super_admin() then
+    raise exception 'Solo el super administrador gestiona empresas.' using errcode = '42501';
+  end if;
+  if p_id = public.mi_empresa() and p_suspendida then
+    raise exception 'No podés suspender tu propia empresa: te quedarías afuera.' using errcode = '23514';
+  end if;
+  update public.empresas set suspendida = coalesce(p_suspendida, false) where id = p_id;
+  if not found then
+    raise exception 'No encontré esa empresa.' using errcode = '23503';
+  end if;
+end;
+$$;
+revoke execute on function public.suspender_empresa(bigint, boolean) from public, anon;
+grant execute on function public.suspender_empresa(bigint, boolean) to authenticated;

@@ -30,6 +30,7 @@ Convención: el código (funciones, módulos, docstrings) está en inglés, pero
 | **Equipo** | Los usuarios de una misma empresa: ven y editan todas las obras de su empresa. La pantalla 👥 Equipo (solo administradores) es donde se invita. | rol `authenticated` + RLS por empresa · `equipo_ui.py` |
 | **Invitación** | El mail con un link para sumarse a una empresa eligiendo una contraseña. Vence a los 7 días; se puede reenviar (link nuevo) o cancelar. La cuenta recién se crea al aceptarla. Estados: pendiente, vencida, aceptada, cancelada. | `invitaciones` · `crear_invitacion()` · función `invitar` |
 | **Desactivar (un usuario)** | Quitarle el acceso sin borrarlo: no puede entrar, libera su lugar en el cupo y sus registros siguen firmados con su nombre. Se puede reactivar si hay lugar. | `desactivar_miembro()` · `reactivar_miembro()` |
+| **Suspender (una empresa)** | Lo hace el super administrador: los usuarios de esa empresa no pueden entrar hasta que se reactive. No se borra nada. | `empresas.suspendida` · `suspender_empresa()` · 🗂️ Empresas |
 | **Usuario activo** | Un miembro que puede entrar. Es lo único que ocupa lugar en el cupo. | `miembros.activo` |
 | **Link de recuperación** | El mail de «¿Olvidaste tu contraseña?»: deja elegir una contraseña nueva, vale 1 hora y sirve una vez. Solo sale para usuarios activos. | función `recuperar` · `?recuperar=` |
 
