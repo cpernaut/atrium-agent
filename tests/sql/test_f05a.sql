@@ -112,9 +112,11 @@ reset role;
 select pg_temp.como('authenticated', '00000000-0000-0000-0000-00000000000b');
 select pg_temp.falla(format($q$insert into storage.objects (bucket_id, name) values ('archivos-obra', %L)$q$,
                             :atrium || '/' || :obra || '/' || :'u2' || '.pdf'), '42501');
-select pg_temp.falla(format($q$update public.archivos set estado = 'listo' where id = %s$q$, :a2), '42501');
-select pg_temp.ok(true, 'R4: en Storage solo se sube a una ruta registrada, y solo quien la registró la confirma');
+-- B ni siquiera ve la fila (no está lista): su cambio no toca nada.
+update public.archivos set estado = 'listo' where id = :a2;
 reset role;
+select pg_temp.ok((select estado from public.archivos where id = :a2) = 'subiendo',
+  'R4: en Storage solo se sube a una ruta registrada, y solo quien la registró la confirma');
 select pg_temp.como('authenticated', '00000000-0000-0000-0000-00000000000a');
 select pg_temp.falla(format($q$update public.archivos set estado = 'listo' where id = %s$q$, :a2), '23514');
 insert into storage.objects (bucket_id, name, metadata)
@@ -131,6 +133,15 @@ select pg_temp.ok(
   (select count(*) from public.archivos where id = :a1) = 1
   and (select count(*) from storage.objects where name = :atrium || '/' || :obra || '/' || :'u1' || '.jpg') = 1,
   'F-05-CA-1: el equipo de la empresa ve el archivo y lo puede descargar');
+select pg_temp.ok(
+  (select count(*) from public.archivos where id = :a2) = 0
+  and (select count(*) from storage.objects where name = :atrium || '/' || :obra || '/' || :'u2' || '.pdf') = 0,
+  'Revisión #67: un compañero no ve ni descarga un archivo fallido aunque haya llegado a Storage');
+reset role;
+select pg_temp.como('authenticated', '00000000-0000-0000-0000-00000000000a');
+select pg_temp.ok((select count(*) from public.archivos where id = :a2) = 1
+  and (select count(*) from storage.objects where name = :atrium || '/' || :obra || '/' || :'u2' || '.pdf') = 0,
+  'Revisión #67: quien lo subió ve su fila fallida, pero tampoco la descarga');
 reset role;
 select pg_temp.como('authenticated', '00000000-0000-0000-0000-00000000000c');
 select pg_temp.ok(

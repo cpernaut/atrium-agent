@@ -331,7 +331,8 @@ a Storage una ruta registrada antes por la misma persona, y no se pisa un objeto
 `listo` exige el objeto con el tamaño registrado; la ruta tiene que ser
 `empresa/obra/uuid.ext` de esa obra; el vínculo es uno solo y de la misma obra (no
 anulado); tipo, extensión y tamaño dentro de la lista; nombre y descripción
-limpios (SEG-01); el autor lo pone la base; al pasar el espacio de la empresa se
+limpios (SEG-01); lo no confirmado (subiendo o fallido) no lo ve ni descarga
+nadie del equipo; el autor lo pone la base; al pasar el espacio de la empresa se
 rechaza con su motivo; una subida vencida (más de una hora) no se sube ni se
 confirma, y lo que llegó a Storage sigue contando aunque no se confirme; y solo el
 super administrador cambia el espacio.
@@ -378,7 +379,7 @@ super administrador cambia el espacio.
 | LIVE-37 | Invitaciones | Con el cupo lleno, invitar o sumar un miembro directo | Rechazado (MT-CA-6, D4) |
 | LIVE-38 | Panel de usuarios | El administrador lista, desactiva y reactiva; un usuario común, otra empresa y alguien sin login lo intentan; el único administrador se quita el rol | Solo el administrador ve y cambia a su gente; lo demás se rechaza (MT-H6, MT-CA-10, MT-CA-11) |
 | LIVE-39 | Panel de empresas | Un administrador de empresa y alguien sin login intentan ver, crear, editar o suspender empresas | Todo rechazado; nada cambia (MT-H2) |
-| LIVE-40 | Archivos de obra | A sube una foto; B la abre con el enlace firmado; otra empresa y sin login la buscan; se sube a Storage algo no registrado o se pisa uno existente; se marca «listo» sin archivo; otra empresa registra en la obra de A; B archiva | Solo el equipo de la obra la ve y la baja; todo lo demás se rechaza; archivada deja de listarse pero sigue (F-05a) |
+| LIVE-40 | Archivos de obra | A sube una foto; B la abre con el enlace firmado; otra empresa y sin login la buscan; se sube a Storage algo no registrado o se pisa uno existente; se marca «listo» sin archivo; B busca uno que A subió sin confirmar; otra empresa registra en la obra de A; B archiva | Solo el equipo de la obra la ve y la baja, y solo si está confirmada; todo lo demás se rechaza; archivada deja de listarse pero sigue (F-05a) |
 | LIVE-32 | Ítems por unidad | Total que no es cantidad × precio, o unidad fuera de la lista, salteando la app | Rechazados; un cambio consistente sí se guarda (#55, F-03-CA-46) |
 
 ## Regresión diaria — toda la app contra Supabase (`tests/live/test_regresion_live.py`)

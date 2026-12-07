@@ -26,7 +26,8 @@ def _jpeg() -> bytes:
 def test_live_40_archivos_solo_para_el_equipo(users, obra_de_a):
     """LIVE-40 (F-05a): en la base real, A sube una foto a su obra y B la abre con un
     enlace firmado; otra empresa y alguien sin login no la ven ni la bajan, y nadie
-    puede subir a Storage un archivo que no registró antes."""
+    puede subir a Storage un archivo que no registró antes; lo que no se confirmó no
+    lo abre nadie."""
 
     a, b, c = users.a.client, users.b.client, users.c.client
     fila = archivos.subir(a, obra_de_a, archivos.preparar("frente.jpg", _jpeg()), "Foto")
@@ -86,6 +87,31 @@ def test_live_40_archivos_solo_para_el_equipo(users, obra_de_a):
                 "tamano_bytes": 10,
             }
         ).execute()
+
+    # Lo que no se confirmó (aunque haya llegado a Storage) lo ve solo quien lo sube.
+    pendiente = (
+        a.table("archivos")
+        .insert(
+            {
+                "obra_id": obra_de_a["id"],
+                "tipo": "Foto",
+                "nombre": "pendiente.jpg",
+                "ruta": f"{obra_de_a['empresa_id']}/{obra_de_a['id']}/{uuid.uuid4()}.jpg",
+                "extension": "jpg",
+                "mime": "image/jpeg",
+                "tamano_bytes": len(_jpeg()),
+            }
+        )
+        .execute()
+        .data[0]
+    )
+    a.storage.from_(archivos.BUCKET).upload(
+        pendiente["ruta"], _jpeg(), {"content-type": "image/jpeg", "upsert": "false"}
+    )
+    assert b.table("archivos").select("id").eq("id", pendiente["id"]).execute().data == []
+    for cliente in (a, b):
+        with pytest.raises(Exception):  # noqa: B017
+            cliente.storage.from_(archivos.BUCKET).create_signed_url(pendiente["ruta"], 60)
 
     # Archivar la oculta de la lista sin borrarla.
     archivos.archivar(b, fila["id"])

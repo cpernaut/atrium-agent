@@ -2282,7 +2282,9 @@ create trigger archivos_cambio
 
 drop policy if exists "archivos: equipo lee" on public.archivos;
 create policy "archivos: equipo lee" on public.archivos
-    for select to authenticated using (public.obra_visible(obra_id));
+    -- Lo que no terminó de subirse (subiendo, fallido) lo ve solo quien lo sube.
+    for select to authenticated
+    using (public.obra_visible(obra_id) and (estado = 'listo' or creado_por = (select auth.uid())));
 drop policy if exists "archivos: equipo sube" on public.archivos;
 create policy "archivos: equipo sube" on public.archivos
     for insert to authenticated
@@ -2305,7 +2307,8 @@ security definer
 set search_path = ''
 as $$
     select exists (select 1 from public.archivos a
-                    where a.ruta = archivo_legible.ruta and public.obra_visible(a.obra_id))
+                    where a.ruta = archivo_legible.ruta and a.estado = 'listo'
+                      and public.obra_visible(a.obra_id))
 $$;
 create or replace function public.archivo_subible(ruta text)
 returns boolean
