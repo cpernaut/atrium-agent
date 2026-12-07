@@ -7,8 +7,8 @@ import { type Mail, mailInvitacion } from "../_shared/mails.ts";
 export type Deps = {
   appUrl: string;
   mailConfigurado: boolean;
-  rpcComoUsuario: (authorization: string, fn: string, args: Record<string, unknown>) => Promise<Resultado>;
-  rpcServicio: (fn: string, args: Record<string, unknown>) => Promise<Resultado>;
+  rpcComoUsuario: (authorization: string, fn: string, args: Record<string, unknown>) => PromiseLike<Resultado>;
+  rpcServicio: (fn: string, args: Record<string, unknown>) => PromiseLike<Resultado>;
   enviar: (para: string, mail: Mail) => Promise<void>;
 };
 

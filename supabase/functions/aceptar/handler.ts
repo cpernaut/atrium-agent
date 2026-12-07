@@ -3,7 +3,7 @@
 import { error, leerJson, primera, respuesta, type Resultado, revisarClave } from "../_shared/comun.ts";
 
 export type Deps = {
-  rpcServicio: (fn: string, args: Record<string, unknown>) => Promise<Resultado>;
+  rpcServicio: (fn: string, args: Record<string, unknown>) => PromiseLike<Resultado>;
   crearUsuario: (email: string, clave: string) => Promise<{ id: string | null; error: string | null }>;
   cambiarClave: (id: string, clave: string) => Promise<{ error: string | null }>;
 };

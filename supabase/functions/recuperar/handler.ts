@@ -7,7 +7,7 @@ import { type Mail, mailRecuperacion } from "../_shared/mails.ts";
 export type Deps = {
   appUrl: string;
   mailConfigurado: boolean;
-  rpcServicio: (fn: string, args: Record<string, unknown>) => Promise<Resultado>;
+  rpcServicio: (fn: string, args: Record<string, unknown>) => PromiseLike<Resultado>;
   linkDeRecuperacion: (email: string) => Promise<string | null>; // hashed token
   enviar: (para: string, mail: Mail) => Promise<void>;
   registrar?: (mensaje: string) => void;
