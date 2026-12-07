@@ -202,13 +202,15 @@ SQL (README); la gente nueva ya entra por invitación.
   base. Si todo está bien, manda el mail por Resend con un link propio
   (`?invitacion=…`) que vence a los 7 días. En la base queda solo el hash del token.
 - **Aceptar**: el link abre «Elegí tu contraseña». La función `aceptar` revisa el
-  link en la base y **recién entonces** crea la cuenta (MT-CA-8); después
+  link en la base y lo **reserva** 5 minutos (en ese tiempo no se puede cancelar ni
+  reenviar), y **recién entonces** crea la cuenta (MT-CA-8); después
   `aceptar_invitacion()` vuelve a controlar todo bajo bloqueo y suma al usuario.
 - **Olvidé mi contraseña**: la función `recuperar` responde siempre lo mismo; si
   el mail es de un usuario activo (y no pidió más de 3 en la última hora), le
   manda el link de recuperación de Supabase (1 hora, un solo uso).
 - **Límite de mails**: 90 por día entre invitaciones y recuperaciones (Resend
-  gratis manda 100).
+  gratis manda 100), contados de a uno por vez para que dos pedidos simultáneos
+  no lo pasen.
 
 ## Decisiones
 

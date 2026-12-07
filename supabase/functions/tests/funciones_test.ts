@@ -132,12 +132,12 @@ Deno.test("MT-H4: si el mail no sale, la invitación queda y se avisa que se pue
   assertEquals(servicio, []); // not marked as sent
 });
 
-Deno.test("MT-H5: aceptar revisa el link antes de crear la cuenta, y después la suma a la empresa", async () => {
+Deno.test("MT-H5: aceptar reserva el link antes de crear la cuenta, y después la suma a la empresa", async () => {
   const pasos: string[] = [];
   const h = aceptar({
     rpcServicio: (fn) => {
       pasos.push(fn);
-      if (fn === "revisar_invitacion") return ok([{ email: "ana@estudio.test" }]);
+      if (fn === "reservar_invitacion") return ok([{ email: "ana@estudio.test" }]);
       if (fn === "usuario_por_mail") return ok(null);
       return ok([{ email: "ana@estudio.test", empresa: "Atrium Studio" }]);
     },
@@ -151,7 +151,7 @@ Deno.test("MT-H5: aceptar revisa el link antes de crear la cuenta, y después la
   assertEquals(r.status, 200);
   assertEquals(await r.json(), { email: "ana@estudio.test", empresa: "Atrium Studio" });
   assertEquals(pasos, [
-    "revisar_invitacion",
+    "reservar_invitacion",
     "usuario_por_mail",
     "crear ana@estudio.test una clave larga",
     "aceptar_invitacion",

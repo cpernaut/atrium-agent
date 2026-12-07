@@ -1359,6 +1359,9 @@ create table if not exists public.invitaciones (
     created_at  timestamptz not null default now(),
     resuelta_en timestamptz
 );
+-- Mientras la función del servidor acepta (crea la cuenta), la invitación queda
+-- reservada unos minutos: no se puede cancelar ni reenviar en el medio.
+alter table public.invitaciones add column if not exists reservada_hasta timestamptz;
 create unique index if not exists invitaciones_una_pendiente
     on public.invitaciones (email) where estado = 'pendiente';
 create index if not exists invitaciones_empresa_idx
@@ -1479,6 +1482,8 @@ security definer
 set search_path = ''
 as $$
 begin
+  -- Un envío por vez: dos pedidos simultáneos no pasan juntos el límite.
+  perform pg_advisory_xact_lock(hashtext('public.envios_mail'));
   if (select count(*) from public.envios_mail where created_at > now() - interval '1 day') >= 90 then
     raise exception 'Se llegó al límite de mails por hoy. Probá de nuevo mañana.'
       using errcode = '54000';
@@ -1578,6 +1583,10 @@ begin
   if inv.estado <> 'pendiente' then
     raise exception 'Esa invitación ya fue %.', inv.estado using errcode = '23514';
   end if;
+  if inv.reservada_hasta > now() then
+    raise exception 'La persona está aceptando esta invitación justo ahora. Probá de nuevo en unos minutos.'
+      using errcode = '55006';
+  end if;
   select e.cupo into v_cupo from public.empresas e where e.id = inv.empresa_id and not e.suspendida;
   if v_cupo is null then
     raise exception 'La empresa está suspendida: no se puede invitar.' using errcode = '23514';
@@ -1616,6 +1625,10 @@ begin
   end if;
   if inv.estado <> 'pendiente' then
     raise exception 'Esa invitación ya fue %.', inv.estado using errcode = '23514';
+  end if;
+  if inv.reservada_hasta > now() then
+    raise exception 'La persona está aceptando esta invitación justo ahora. Probá de nuevo en unos minutos.'
+      using errcode = '55006';
   end if;
   update public.invitaciones i set estado = 'cancelada', resuelta_en = now() where i.id = p_id;
 end;
@@ -1731,13 +1744,39 @@ begin
   on conflict (user_id) do update set activo = true, rol = excluded.rol
    where public.miembros.empresa_id = excluded.empresa_id;
   update public.invitaciones i
-     set estado = 'aceptada', user_id = p_user, resuelta_en = now()
+     set estado = 'aceptada', user_id = p_user, resuelta_en = now(), reservada_hasta = null
    where i.id = inv.id;
   return query select inv.email, e.nombre from public.empresas e where e.id = inv.empresa_id;
 end;
 $$;
 revoke execute on function public.aceptar_invitacion(text, uuid) from public, anon, authenticated;
 grant execute on function public.aceptar_invitacion(text, uuid) to service_role;
+
+-- Primer paso de aceptar: revisa el link y lo reserva 5 minutos, antes de que la
+-- función del servidor cree la cuenta o le cambie la contraseña.
+create or replace function public.reservar_invitacion(p_token text)
+returns table (id bigint, email text, empresa_id bigint, rol text)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  inv record;
+  v_reservada timestamptz;
+begin
+  select i.reservada_hasta into v_reservada from public.invitaciones i
+   where i.token_hash = public.hash_token(p_token) for update;
+  select * into inv from public.revisar_invitacion(p_token);
+  if v_reservada > now() then
+    raise exception 'Ya se está aceptando esta invitación: esperá unos segundos y entrá con tu mail.'
+      using errcode = '55006';
+  end if;
+  update public.invitaciones i set reservada_hasta = now() + interval '5 minutes' where i.id = inv.id;
+  return query select inv.id, inv.email, inv.empresa_id, inv.rol;
+end;
+$$;
+revoke execute on function public.reservar_invitacion(text) from public, anon, authenticated;
+grant execute on function public.reservar_invitacion(text) to service_role;
 
 create or replace function public.usuario_por_mail(p_email text)
 returns uuid
@@ -1763,6 +1802,9 @@ as $$
 declare
   v_email text := lower(btrim(coalesce(p_email, '')));
 begin
+  -- El mismo bloqueo que contar_envio: el límite por hora tampoco se pasa con
+  -- pedidos simultáneos.
+  perform pg_advisory_xact_lock(hashtext('public.envios_mail'));
   if not exists (select 1 from public.miembros m
                    join auth.users u on u.id = m.user_id
                    join public.empresas e on e.id = m.empresa_id

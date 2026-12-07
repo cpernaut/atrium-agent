@@ -18,7 +18,8 @@ export function crearHandler(deps: Deps) {
     if (problema) return error(400, problema);
     const clave = cuerpo!.password as string;
 
-    const revisada = await deps.rpcServicio("revisar_invitacion", { p_token: token });
+    // Reserves the invitation first: it can't be cancelled while the account is created.
+    const revisada = await deps.rpcServicio("reservar_invitacion", { p_token: token });
     if (revisada.error) return error(400, revisada.error.message);
     const inv = primera<{ email: string }>(revisada.data);
     if (!inv) return error(400, "Este link de invitación no es válido.");

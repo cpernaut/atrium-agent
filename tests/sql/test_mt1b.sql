@@ -212,6 +212,27 @@ select pg_temp.falla($$select public.puede_recuperar('a@atrium.test')$$, '42501'
 select pg_temp.falla($$select * from public.envios_mail$$, '42501');
 reset role;
 
+-- ----- mientras se acepta, la invitación está reservada -----
+select pg_temp.como('authenticated', '00000000-0000-0000-0000-00000000000a');
+select token as tok_r, id as inv_r from public.crear_invitacion('reserva@atrium.test') \gset
+reset role;
+set role service_role;
+select * from public.reservar_invitacion(:'tok_r') \g /dev/null
+select pg_temp.falla(format('select * from public.reservar_invitacion(%L)', :'tok_r'), '55006');
+reset role;
+select pg_temp.como('authenticated', '00000000-0000-0000-0000-00000000000a');
+select pg_temp.falla(format('select public.cancelar_invitacion(%s)', :inv_r), '55006');
+select pg_temp.falla(format('select * from public.renovar_invitacion(%s)', :inv_r), '55006');
+reset role;
+insert into auth.users values ('00000000-0000-0000-0000-0000000000f4', 'reserva@atrium.test');
+set role service_role;
+select * from public.aceptar_invitacion(:'tok_r', '00000000-0000-0000-0000-0000000000f4') \g /dev/null
+reset role;
+select pg_temp.ok(
+  (select estado = 'aceptada' and reservada_hasta is null from public.invitaciones where id = :inv_r),
+  'MT-H5: mientras se crea la cuenta la invitación queda reservada: no se cancela, no se reenvía ni se acepta dos veces');
+update public.miembros set activo = false where user_id = '00000000-0000-0000-0000-0000000000f4';
+
 -- ----- límite diario de mails (D9: Resend gratis manda 100 por día) -----
 insert into public.envios_mail (tipo, destino) select 'invitacion', 'x' from generate_series(1, 90);
 select pg_temp.como('authenticated', '00000000-0000-0000-0000-00000000000a');

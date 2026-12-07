@@ -246,9 +246,12 @@ invita a quien ya es usuario (de esta u otra empresa); el cupo cuenta solo
 activos y frena invitar, reenviar, aceptar y cualquier alta directa; el link
 muestra solo mail, empresa y estado; aceptar lo hace únicamente el servidor, con
 la cuenta del mail invitado, y un link usado, vencido o cancelado no sirve;
-«Reenviar» invalida el link anterior; la recuperación de contraseña sale solo
+«Reenviar» invalida el link anterior; mientras se acepta, la invitación queda reservada (no se cancela, no se reenvía ni se acepta dos veces); la recuperación de contraseña sale solo
 para usuarios activos, 3 por hora como mucho; y pasado el límite diario de mails
 no se invita.
+Con dos conexiones a la vez (`tests/sql/test_concurrencia_mt1b.sh`): cancelar una
+invitación mientras se acepta espera y se rechaza, y dos mails simultáneos no pasan
+el límite diario ni el de 3 recuperaciones por hora.
 
 ## E2E real — reglas de la base (Supabase)
 
