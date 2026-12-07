@@ -71,13 +71,13 @@ def test_ux_03_ca_2_obra_activa_siempre_visible(e2e):
 
 
 def test_ux_03_ca_3_detalle_bitacora_y_presupuesto(e2e):
-    """UX-03-CA-3: la obra activa se ve en tres pestañas, Detalle, Bitácora y
-    Presupuesto; «Plata» ya no aparece en ninguna pantalla."""
+    """UX-03-CA-3: la obra activa se ve en pestañas: Detalle, Bitácora, Presupuesto
+    (y Archivos, F-05); «Plata» ya no aparece en ninguna pantalla."""
 
     _seed(e2e.db)
     at = e2e.login()
 
-    assert [t.label for t in at.tabs] == ["Detalle", "Bitácora", "Presupuesto"]
+    assert [t.label for t in at.tabs] == ["Detalle", "Bitácora", "Presupuesto", "Archivos"]
     assert at.text_input(key="det_nombre_1").value == "Casa Lote 12"
     assert at.button(key="item_agregar")  # el presupuesto de la obra
     for pantalla in PANTALLAS:

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from atrium import empresas
+from atrium import archivos, empresas
 from ui_utils import texto_seguro
 
 _AVISOS = "empresas_avisos"
@@ -75,6 +75,9 @@ def _form_alta(supabase) -> None:
 def _titulo(e: dict) -> str:
     estado = "Suspendida" if e["suspendida"] else "Activa"
     partes = [e["nombre"], estado, f"{e['activos']} de {e['cupo']} usuarios"]
+    if e.get("espacio_mb"):
+        usado = archivos.formato_tamano(e.get("usado_bytes") or 0)
+        partes.append(f"{usado} de {archivos.formato_tamano(e['espacio_mb'] * 1024 * 1024)}")
     if e.get("pendientes"):
         partes.append(
             f"{e['pendientes']} invitación pendiente" + ("s" if e["pendientes"] > 1 else "")
@@ -115,14 +118,27 @@ def _form_editar(supabase, e: dict) -> None:
             step=1,
             key=f"empresa_cupo_{eid}",
         )
+        espacio = st.number_input(
+            "Espacio para archivos, en MB (obligatorio)",
+            min_value=empresas.ESPACIO_MINIMO,
+            max_value=empresas.ESPACIO_MAXIMO,
+            value=int(e.get("espacio_mb") or 500),
+            step=50,
+            key=f"empresa_espacio_{eid}",
+            help="Fotos y documentos de todas sus obras. Si se llena no se borra nada, "
+            "pero no se puede subir más.",
+        )
         guardar = st.form_submit_button("Guardar cambios")
     if guardar:
         try:
-            empresas.editar_empresa(supabase, eid, nombre, cupo)
+            empresas.editar_empresa(supabase, eid, nombre, cupo, espacio)
         except empresas.EmpresasError as exc:
             st.error(f"No se guardó: {texto_seguro(exc)}")
             return
-        _aviso(f"«{texto_seguro(nombre.strip())}» quedó con cupo de {int(cupo)} usuarios.")
+        _aviso(
+            f"«{texto_seguro(nombre.strip())}» quedó con cupo de {int(cupo)} usuarios y "
+            f"{archivos.formato_tamano(int(espacio) * 1024 * 1024)} para archivos."
+        )
         st.rerun()
 
 

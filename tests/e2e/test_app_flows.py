@@ -71,7 +71,7 @@ def test_e2e_02_login_valido_abre_en_la_obra_activa(e2e):
     assert not at.exception
     assert any("Versión beta" in m.value for m in at.markdown), "falta la etiqueta beta"
     assert EMAIL in "\n".join(c.value for c in at.sidebar.caption)
-    assert [t.label for t in at.tabs] == ["Detalle", "Bitácora", "Presupuesto"]
+    assert [t.label for t in at.tabs] == ["Detalle", "Bitácora", "Presupuesto", "Archivos"]
     assert "seccion" not in [r.key for r in at.radio]
     assert at.button(key="agente_abrir").label == "💬 Agente"
     assert not at.chat_input  # el chat se abre solo si se pide

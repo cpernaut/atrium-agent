@@ -118,6 +118,12 @@ streamlit run app.py
    - Sin `RESEND_API_KEY`, la app dice que los mails no están configurados y no
      crea ninguna invitación.
 
+5. Fotos y documentos (F-05): el esquema crea el bucket privado `archivos-obra`
+   (50 MB por archivo) y sus políticas; no hace falta crearlo a mano. Cada empresa
+   tiene un espacio para archivos (500 MB por defecto) que se cambia en
+   🗂️ Empresas. Las fotos se reducen y se les sacan los metadatos con Pillow, y
+   las HEIC del iPhone se convierten con `pillow-heif` (en `requirements.txt`).
+
 Para sumar normativa de otro municipio: agregar el PDF a `docs/`, correr
 `python ingest.py` y mapear el municipio en `NORMATIVA_POR_MUNICIPIO`
 (`atrium/obras.py`).

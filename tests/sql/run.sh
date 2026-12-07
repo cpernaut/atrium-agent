@@ -68,6 +68,7 @@ tests/sql/test_concurrencia_mt1b.sh "$DB"
 "${PSQL[@]}" -d "$DB" -At -f tests/sql/test_mt1c.sql 2>&1 | grep -E "OK|FALL|ERROR" | sed 's/^.*NOTICE:  //'
 tests/sql/test_concurrencia_mt1c.sh "$DB"
 "${PSQL[@]}" -d "$DB" -At -f tests/sql/test_mt1d.sql 2>&1 | grep -E "OK|FALL|ERROR" | sed 's/^.*NOTICE:  //'
+"${PSQL[@]}" -d "$DB" -At -f tests/sql/test_f05a.sql 2>&1 | grep -E "OK|FALL|ERROR" | sed 's/^.*NOTICE:  //'
 "${PSQL[@]}" -d postgres -c "drop database $DB" >/dev/null
 }
 

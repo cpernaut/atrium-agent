@@ -1985,28 +1985,7 @@ alter table public.empresas drop constraint if exists empresas_nombre_limpio;
 alter table public.empresas add constraint empresas_nombre_limpio
     check (public.linea_limpia(nombre));
 
-create or replace function public.empresas_resumen()
-returns table (id bigint, nombre text, cupo int, suspendida boolean, activos int,
-               administradores int, pendientes int, es_la_mia boolean, created_at timestamptz)
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-    select e.id, e.nombre, e.cupo, e.suspendida,
-           (select count(*)::int from public.miembros m where m.empresa_id = e.id and m.activo),
-           (select count(*)::int from public.miembros m
-             where m.empresa_id = e.id and m.activo and m.rol = 'admin'),
-           (select count(*)::int from public.invitaciones i
-             where i.empresa_id = e.id and i.estado = 'pendiente' and i.vence >= now()),
-           e.id = public.mi_empresa(),
-           e.created_at
-      from public.empresas e
-     where public.es_super_admin()
-     order by lower(e.nombre)
-$$;
-revoke execute on function public.empresas_resumen() from public, anon;
-grant execute on function public.empresas_resumen() to authenticated;
+-- empresas_resumen(): al final, en F-05a (suma el espacio usado por los archivos).
 
 create or replace function public.validar_empresa(p_nombre text, p_cupo int, p_id bigint default null)
 returns text
@@ -2055,27 +2034,7 @@ $$;
 revoke execute on function public.crear_empresa(text, int) from public, anon;
 grant execute on function public.crear_empresa(text, int) to authenticated;
 
--- Nombre y cupo. Un cupo menor que los activos se acepta: no se desactiva a nadie,
--- pero no se puede sumar gente hasta bajar de ese número (D7).
-create or replace function public.editar_empresa(p_id bigint, p_nombre text, p_cupo int)
-returns void
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_nombre text;
-begin
-  perform 1 from public.empresas where id = p_id for update;
-  if not found then
-    raise exception 'No encontré esa empresa.' using errcode = '23503';
-  end if;
-  v_nombre := public.validar_empresa(p_nombre, p_cupo, p_id);
-  update public.empresas set nombre = v_nombre, cupo = p_cupo where id = p_id;
-end;
-$$;
-revoke execute on function public.editar_empresa(bigint, text, int) from public, anon;
-grant execute on function public.editar_empresa(bigint, text, int) to authenticated;
+-- editar_empresa(): al final, en F-05a (también cambia el espacio).
 
 -- Suspender (sus usuarios no entran; no se borra nada) o reactivar.
 create or replace function public.suspender_empresa(p_id bigint, p_suspendida boolean)
@@ -2099,3 +2058,322 @@ end;
 $$;
 revoke execute on function public.suspender_empresa(bigint, boolean) from public, anon;
 grant execute on function public.suspender_empresa(bigint, boolean) to authenticated;
+
+-- --------------------------------------------------------------------------- --
+-- F-05a · Fotos y documentos (#22)
+-- --------------------------------------------------------------------------- --
+-- Los archivos viven en Supabase Storage (bucket privado «archivos-obra», D6) y
+-- cada uno tiene su fila en «archivos». Subir es en dos pasos: primero la fila
+-- (estado «subiendo»: valida ruta, vínculo y espacio), después el objeto (las
+-- políticas de Storage solo dejan subir a una ruta registrada así por quien
+-- sube), y al final la fila pasa a «listo» (solo si el objeto existe) o a
+-- «fallido». Nada se borra: se archiva (R5).
+
+-- D4, D13: espacio por empresa, que fija el super administrador.
+alter table public.empresas add column if not exists espacio_mb int not null default 500;
+alter table public.empresas drop constraint if exists empresas_espacio_mb;
+alter table public.empresas add constraint empresas_espacio_mb check (espacio_mb between 50 and 50000);
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('archivos-obra', 'archivos-obra', false, 52428800, array[
+    'image/jpeg', 'image/png', 'image/webp', 'application/pdf',
+    'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'text/csv', 'image/vnd.dwg', 'image/vnd.dxf'])
+on conflict (id) do update
+    set public = false, file_size_limit = excluded.file_size_limit,
+        allowed_mime_types = excluded.allowed_mime_types;
+
+-- Extensión -> tipo MIME de lo que se guarda (las HEIC llegan ya convertidas a JPEG, D12).
+create or replace function public.archivo_mime(ext text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+    select case ext
+        when 'jpg' then 'image/jpeg' when 'png' then 'image/png' when 'webp' then 'image/webp'
+        when 'pdf' then 'application/pdf' when 'doc' then 'application/msword'
+        when 'docx' then 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        when 'xls' then 'application/vnd.ms-excel'
+        when 'xlsx' then 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        when 'csv' then 'text/csv' when 'dwg' then 'image/vnd.dwg' when 'dxf' then 'image/vnd.dxf'
+    end
+$$;
+
+create table if not exists public.archivos (
+    id                  bigint generated always as identity primary key,
+    obra_id             bigint not null references public.obras (id) on delete cascade,
+    tipo                text not null check (tipo in
+                            ('Foto', 'Plano', 'Permiso', 'Contrato', 'Comprobante', 'Cotización', 'Otro')),
+    nombre              text not null check (char_length(nombre) between 1 and 200),
+    ruta                text not null unique,
+    extension           text not null check (public.archivo_mime(extension) is not null),
+    mime                text not null,
+    tamano_bytes        bigint not null check (tamano_bytes between 1 and 52428800),
+    descripcion         text check (descripcion is null or char_length(descripcion) <= 500),
+    fecha               date not null default (now() at time zone 'America/Argentina/Buenos_Aires')::date,
+    bitacora_id         bigint references public.bitacora (id) on delete cascade,
+    gasto_id            bigint references public.gastos (id) on delete cascade,
+    presupuesto_item_id bigint references public.presupuesto_items (id) on delete cascade,
+    estado              text not null default 'subiendo' check (estado in ('subiendo', 'listo', 'fallido')),
+    archivado           boolean not null default false,
+    autor               text,
+    creado_por          uuid not null references auth.users (id) default auth.uid(),
+    created_at          timestamptz not null default now(),
+    -- D9: a la obra y, como mucho, a una nota, un gasto o un ítem.
+    constraint archivos_un_vinculo check (num_nonnulls(bitacora_id, gasto_id, presupuesto_item_id) <= 1),
+    constraint archivos_mime check (mime = public.archivo_mime(extension)),
+    constraint archivos_textos_limpios check (public.linea_limpia(nombre) and public.texto_limpio(descripcion))
+);
+create index if not exists archivos_obra_idx on public.archivos (obra_id, fecha desc);
+create index if not exists archivos_bitacora_idx on public.archivos (bitacora_id) where bitacora_id is not null;
+create index if not exists archivos_gasto_idx on public.archivos (gasto_id) where gasto_id is not null;
+create index if not exists archivos_item_idx on public.archivos (presupuesto_item_id) where presupuesto_item_id is not null;
+alter table public.archivos enable row level security;
+
+-- Lo que ocupa una empresa: todo menos lo que falló (los archivados también:
+-- no se borra nada). Lo que quedó «subiendo» más de una hora no cuenta.
+create or replace function public.espacio_usado_empresa(empresa bigint)
+returns bigint
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    select coalesce(sum(a.tamano_bytes), 0)::bigint
+      from public.archivos a join public.obras o on o.id = a.obra_id
+     where o.empresa_id = empresa
+       and (a.estado = 'listo' or (a.estado = 'subiendo' and a.created_at > now() - interval '1 hour'))
+$$;
+revoke execute on function public.espacio_usado_empresa(bigint) from public, anon, authenticated;
+
+-- «Usaste X MB de Y MB» de la empresa que se está viendo.
+create or replace function public.espacio_archivos()
+returns table (usado_bytes bigint, espacio_mb int)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    select public.espacio_usado_empresa(e.id), e.espacio_mb
+      from public.empresas e where e.id = public.empresa_visible()
+$$;
+revoke execute on function public.espacio_archivos() from public, anon;
+grant execute on function public.espacio_archivos() to authenticated;
+
+-- Alta (paso 1): ruta, vínculo de la misma obra y espacio, bajo bloqueo de la empresa.
+create or replace function public.archivo_nuevo()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_empresa bigint;
+  v_espacio int;
+  v_usado bigint;
+  v_obra bigint;
+  v_anulado boolean;
+  claims json := nullif(current_setting('request.jwt.claims', true), '')::json;
+begin
+  select o.empresa_id into v_empresa from public.obras o where o.id = new.obra_id;
+  if v_empresa is null then
+    raise exception 'La obra no existe.' using errcode = '23503';
+  end if;
+  if new.ruta !~ ('^' || v_empresa || '/' || new.obra_id
+                  || '/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.' || new.extension || '$') then
+    raise exception 'La ruta del archivo no es válida.' using errcode = '22023';
+  end if;
+  if new.bitacora_id is not null then
+    select b.obra_id into v_obra from public.bitacora b where b.id = new.bitacora_id;
+    if v_obra is distinct from new.obra_id then
+      raise exception 'Esa nota es de otra obra.' using errcode = '23514';
+    end if;
+  elsif new.gasto_id is not null then
+    select g.obra_id, g.anulado into v_obra, v_anulado from public.gastos g where g.id = new.gasto_id;
+    if v_obra is distinct from new.obra_id then
+      raise exception 'Ese gasto es de otra obra.' using errcode = '23514';
+    elsif v_anulado then
+      raise exception 'Ese gasto fue anulado.' using errcode = '23514';
+    end if;
+  elsif new.presupuesto_item_id is not null then
+    select i.obra_id, i.anulado into v_obra, v_anulado
+      from public.presupuesto_items i where i.id = new.presupuesto_item_id;
+    if v_obra is distinct from new.obra_id then
+      raise exception 'Ese ítem es de otra obra.' using errcode = '23514';
+    elsif v_anulado then
+      raise exception 'Ese ítem fue borrado.' using errcode = '23514';
+    end if;
+  end if;
+  select e.espacio_mb into v_espacio from public.empresas e where e.id = v_empresa for update;
+  v_usado := public.espacio_usado_empresa(v_empresa);
+  if v_usado + new.tamano_bytes > v_espacio::bigint * 1048576 then
+    raise exception 'No hay espacio: la empresa usó % MB de % MB. Archivá o pedí más espacio al super administrador.',
+      round(v_usado / 1048576.0, 1), v_espacio using errcode = '54000';
+  end if;
+  new.estado := 'subiendo';
+  new.archivado := false;
+  new.created_at := now();
+  if claims is not null and claims ->> 'role' is distinct from 'service_role' then
+    new.creado_por := (select auth.uid());
+    new.autor := nullif(claims ->> 'email', '');
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function public.archivo_nuevo() from public, anon, authenticated;
+drop trigger if exists archivos_nuevo on public.archivos;
+create trigger archivos_nuevo
+    before insert on public.archivos
+    for each row execute function public.archivo_nuevo();
+
+-- Cambios: «subiendo» -> «listo» (solo si el objeto está en Storage, con ese
+-- tamaño) o «fallido», y solo quien lo subió; archivar solo lo que está listo.
+create or replace function public.archivo_cambio()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_tamano bigint;
+begin
+  if new.estado is distinct from old.estado then
+    if old.estado <> 'subiendo' or new.estado not in ('listo', 'fallido') then
+      raise exception 'Ese archivo ya está %.', old.estado using errcode = '23514';
+    end if;
+    if old.creado_por is distinct from (select auth.uid()) then
+      raise exception 'Solo quien sube el archivo lo confirma.' using errcode = '42501';
+    end if;
+    if new.estado = 'listo' then
+      select coalesce((o.metadata ->> 'size')::bigint, old.tamano_bytes) into v_tamano
+        from storage.objects o where o.bucket_id = 'archivos-obra' and o.name = old.ruta;
+      if v_tamano is null then
+        raise exception 'El archivo no llegó a Storage.' using errcode = '23514';
+      elsif v_tamano <> old.tamano_bytes then
+        raise exception 'El archivo que llegó no es el que se registró.' using errcode = '23514';
+      end if;
+    end if;
+  end if;
+  if new.archivado is distinct from old.archivado and new.estado <> 'listo' then
+    raise exception 'Solo se archiva un archivo ya subido.' using errcode = '23514';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function public.archivo_cambio() from public, anon, authenticated;
+drop trigger if exists archivos_cambio on public.archivos;
+create trigger archivos_cambio
+    before update on public.archivos
+    for each row execute function public.archivo_cambio();
+
+drop policy if exists "archivos: equipo lee" on public.archivos;
+create policy "archivos: equipo lee" on public.archivos
+    for select to authenticated using (public.obra_visible(obra_id));
+drop policy if exists "archivos: equipo sube" on public.archivos;
+create policy "archivos: equipo sube" on public.archivos
+    for insert to authenticated
+    with check (public.obra_editable(obra_id) and creado_por = (select auth.uid()));
+drop policy if exists "archivos: equipo edita" on public.archivos;
+create policy "archivos: equipo edita" on public.archivos
+    for update to authenticated
+    using (public.obra_editable(obra_id)) with check (public.obra_editable(obra_id));
+revoke all on public.archivos from anon;
+revoke update, delete, truncate, references, trigger on public.archivos from authenticated;
+grant update (tipo, descripcion, archivado, estado) on public.archivos to authenticated;
+
+-- Storage: se lee lo de la empresa visible; se sube solo a una ruta registrada
+-- en «archivos» (estado «subiendo») por quien sube. Sin UPDATE ni DELETE.
+create or replace function public.archivo_legible(ruta text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    select exists (select 1 from public.archivos a
+                    where a.ruta = archivo_legible.ruta and public.obra_visible(a.obra_id))
+$$;
+create or replace function public.archivo_subible(ruta text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    select exists (select 1 from public.archivos a
+                    where a.ruta = archivo_subible.ruta and a.estado = 'subiendo'
+                      and a.creado_por = (select auth.uid()) and public.obra_editable(a.obra_id))
+$$;
+revoke execute on function public.archivo_legible(text), public.archivo_subible(text) from public, anon;
+grant execute on function public.archivo_legible(text), public.archivo_subible(text) to authenticated;
+
+drop policy if exists "archivos-obra: el equipo lee" on storage.objects;
+create policy "archivos-obra: el equipo lee" on storage.objects
+    for select to authenticated
+    using (bucket_id = 'archivos-obra' and public.archivo_legible(name));
+drop policy if exists "archivos-obra: se sube lo registrado" on storage.objects;
+create policy "archivos-obra: se sube lo registrado" on storage.objects
+    for insert to authenticated
+    with check (bucket_id = 'archivos-obra' and public.archivo_subible(name));
+
+-- 🗂️ Empresas con el espacio (antes en MT-1d).
+drop function if exists public.empresas_resumen();
+create or replace function public.empresas_resumen()
+returns table (id bigint, nombre text, cupo int, suspendida boolean, activos int,
+               administradores int, pendientes int, es_la_mia boolean, created_at timestamptz,
+               espacio_mb int, usado_bytes bigint)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    select e.id, e.nombre, e.cupo, e.suspendida,
+           (select count(*)::int from public.miembros m where m.empresa_id = e.id and m.activo),
+           (select count(*)::int from public.miembros m
+             where m.empresa_id = e.id and m.activo and m.rol = 'admin'),
+           (select count(*)::int from public.invitaciones i
+             where i.empresa_id = e.id and i.estado = 'pendiente' and i.vence >= now()),
+           e.id = public.mi_empresa(),
+           e.created_at,
+           e.espacio_mb,
+           public.espacio_usado_empresa(e.id)
+      from public.empresas e
+     where public.es_super_admin()
+     order by lower(e.nombre)
+$$;
+revoke execute on function public.empresas_resumen() from public, anon;
+grant execute on function public.empresas_resumen() to authenticated;
+
+-- Nombre, cupo y espacio. Un cupo menor que los activos se acepta: no se
+-- desactiva a nadie, pero no se puede sumar gente hasta bajar (D7). Un espacio
+-- menor que lo usado también: no se borra nada, pero no se sube más.
+drop function if exists public.editar_empresa(bigint, text, int);
+create or replace function public.editar_empresa(p_id bigint, p_nombre text, p_cupo int,
+                                                 p_espacio_mb int default null)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_nombre text;
+begin
+  perform 1 from public.empresas where id = p_id for update;
+  if not found then
+    raise exception 'No encontré esa empresa.' using errcode = '23503';
+  end if;
+  v_nombre := public.validar_empresa(p_nombre, p_cupo, p_id);
+  if p_espacio_mb is not null and p_espacio_mb not between 50 and 50000 then
+    raise exception 'El espacio tiene que ser de 50 a 50.000 MB.' using errcode = '22023';
+  end if;
+  update public.empresas
+     set nombre = v_nombre, cupo = p_cupo, espacio_mb = coalesce(p_espacio_mb, espacio_mb)
+   where id = p_id;
+end;
+$$;
+revoke execute on function public.editar_empresa(bigint, text, int, int) from public, anon;
+grant execute on function public.editar_empresa(bigint, text, int, int) to authenticated;
+
+revoke truncate, references, trigger on all tables in schema public from anon, authenticated;

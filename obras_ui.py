@@ -13,6 +13,7 @@ import pandas as pd
 import streamlit as st
 
 import navegacion
+from archivos_ui import render_archivos
 from atrium import finanzas, obras
 from plata_ui import render_plata
 from ui_utils import texto_seguro
@@ -164,7 +165,7 @@ def olvidar_formularios_de_obra() -> None:
 # --------------------------------------------------------------------------- #
 # 🏗️ Obra activa
 # --------------------------------------------------------------------------- #
-PESTANAS_OBRA = ["Detalle", "Bitácora", "Presupuesto"]
+PESTANAS_OBRA = ["Detalle", "Bitácora", "Presupuesto", "Archivos"]
 
 
 def render_obra_page(supabase, user, obra: obras.Obra | None, sin_obras: bool) -> None:
@@ -175,13 +176,15 @@ def render_obra_page(supabase, user, obra: obras.Obra | None, sin_obras: bool) -
         if st.button("➕ Nueva obra", key="ir_nueva_obra", type="primary"):
             navegacion.ir_a(navegacion.NUEVA)
         return
-    tab_detalle, tab_bitacora, tab_presupuesto = st.tabs(PESTANAS_OBRA)
+    tab_detalle, tab_bitacora, tab_presupuesto, tab_archivos = st.tabs(PESTANAS_OBRA)
     with tab_detalle:
         _render_detalle(supabase, obra)
     with tab_bitacora:
         _render_bitacora(supabase, user, obra)
     with tab_presupuesto:
         render_plata(supabase, obra["id"])
+    with tab_archivos:
+        render_archivos(supabase, obra)  # F-05
 
 
 _PREFIJO_DETALLE = "det_"

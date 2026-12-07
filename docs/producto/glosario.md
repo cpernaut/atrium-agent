@@ -65,5 +65,7 @@ Convención: el código (funciones, módulos, docstrings) está en inglés, pero
 | **Etapa** | Tramo planificado de la obra (por ejemplo «Estructura»), con fechas previstas y reales, y avance propio. | tabla `etapas` |
 | **Cronograma** | El conjunto ordenado de etapas de una obra. | vista en `obras_ui.py` |
 | **Atraso** | Una etapa cuya fecha de fin prevista ya pasó sin estar terminada, o que va más lenta de lo previsto. | calculado en `atrium/cronograma.py` |
-| **Archivo de obra** | Foto o documento adjunto a una obra; opcionalmente ligado a una nota de bitácora, una etapa o un gasto. | tabla `archivos` + Supabase Storage |
-| **Tipo de documento** | Foto · Plano · Permiso · Contrato · Comprobante · Otro | `archivos.tipo` |
+| **Archivo de obra** | Foto o documento subido a una obra; como mucho ligado a una nota de bitácora, un gasto o un ítem del presupuesto (D9). | tabla `archivos` + bucket `archivos-obra` (`atrium/archivos.py`) |
+| **Tipo de documento** | Foto · Plano · Permiso · Contrato · Comprobante · Cotización · Otro | `archivos.tipo` |
+| **Archivar** (un archivo) | Sacarlo de la vista sin borrarlo de la base ni de Storage; se puede restaurar. | columna `archivos.archivado` |
+| **Espacio** | Lo que ocupan los archivos de todas las obras de una empresa, con un tope que fija el super administrador (500 MB por defecto). | `empresas.espacio_mb`, `espacio_archivos()` |

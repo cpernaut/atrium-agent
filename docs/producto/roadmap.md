@@ -11,7 +11,7 @@
 | ✅ | [F-03 · Ítems por unidad de medida](funcionalidades/F-03-presupuesto-gastos.md#mejora-ítems-por-unidad-de-medida-55) | Hecha | #55: cada ítem global o por unidad (m², caja…); total = cantidad × precio |
 | 1 | [MT-01 Multiempresa](funcionalidades/MT-01-multiempresa.md) | Hecha | Empresas aisladas, super administrador, administradores, invitaciones con cupo |
 | 2 | [F-04 Etapas y cronograma](funcionalidades/F-04-etapas-cronograma.md) | Borrador | Reusa los rubros; con presupuesto cargado, el avance de la obra puede ponderarse por costo |
-| 3 | [F-05 Fotos y documentos](funcionalidades/F-05-fotos-documentos.md) | Borrador | Agrega Storage; al llegar última puede vincular archivos a gastos y etapas desde el primer día |
+| 3 | [F-05 Fotos y documentos](funcionalidades/F-05-fotos-documentos.md) | En curso (F-05a hecha) | Agrega Storage; al llegar última puede vincular archivos a gastos y etapas desde el primer día |
 
 **Cómo avanzar:** cada ficha se implementa en su propio PR, en este orden, solo
 cuando está en `Lista` (sus *Decisiones pendientes* resueltas).
