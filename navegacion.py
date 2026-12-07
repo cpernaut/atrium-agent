@@ -19,6 +19,7 @@ OBRAS = "obras"
 NUEVA = "nueva-obra"
 RUBROS = "rubros"
 PROVEEDORES = "proveedores"
+EQUIPO = "equipo"  # only for administradores (MT-1b)
 
 ACTUAL = "pagina_actual"  # url_path of the screen on display (session state)
 
@@ -39,6 +40,7 @@ MENU = (
         (
             (RUBROS, "Rubros", "🏷️"),
             (PROVEEDORES, "Proveedores", "🏢"),
+            (EQUIPO, "Equipo", "👥"),
         ),
     ),
 )
@@ -47,13 +49,17 @@ MENU = (
 def construir(pantallas: dict[str, Callable[[], None]], por_defecto: str) -> st.Page:
     """Register the menu and return the screen to run.
 
-    ``pantallas`` maps each url_path above to the function that draws it;
-    ``por_defecto`` is the screen shown when the app opens.
+    ``pantallas`` maps each url_path above to the function that draws it (a
+    screen left out, like 👥 Equipo for a non-administrador, doesn't exist for
+    that user); ``por_defecto`` is the screen shown when the app opens.
     """
 
+    _PAGINAS.clear()
     paginas = []
     for _, opciones in MENU:
         for url, titulo, icono in opciones:
+            if url not in pantallas:
+                continue
             _PAGINAS[url] = st.Page(
                 pantallas[url], title=titulo, icon=icono, url_path=url, default=url == por_defecto
             )
@@ -69,7 +75,8 @@ def render_menu() -> None:
     for seccion, opciones in MENU:
         st.caption(seccion)
         for url, _, _ in opciones:
-            st.page_link(_PAGINAS[url])
+            if url in _PAGINAS:
+                st.page_link(_PAGINAS[url])
 
 
 def ir_a(url: str) -> None:

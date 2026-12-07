@@ -30,6 +30,7 @@ TABLAS = (
     "mensajes",
     "empresas",
     "miembros",
+    "invitaciones",
 )
 
 

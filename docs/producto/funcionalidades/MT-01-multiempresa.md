@@ -187,11 +187,30 @@ si estoy desactivado o mi empresa está suspendida.
 | Parte | Estado | Dónde |
 | --- | --- | --- |
 | MT-1a · Empresas y aislamiento | Hecha (#58) | Esquema: sección «MT-01 · Multiempresa» al principio de `supabase_schema.sql` (tablas `empresas`, `miembros`, `super_admins`, `super_admin_vista`; funciones `mi_empresa()`, `empresa_visible()`, `puede_escribir()`, `mi_membresia()`, `ver_empresa()`) y `empresa_id` en obras, rubros y proveedores. App: `atrium/empresas.py`, login y «Ver empresa» en `app.py`. Tests: `tests/sql/test_rls_mt01.sql`, `tests/e2e/test_multiempresa_flows.py`, `tests/test_empresas.py`, LIVE-33 a 35 |
-| MT-1b · Invitaciones y contraseña | Pendiente | — |
+| MT-1b · Invitaciones y contraseña | Hecha (#58) | Esquema: sección «MT-1b» al final de `supabase_schema.sql` (tabla `invitaciones` con el token solo como hash, `envios_mail`; funciones `crear_invitacion()`, `renovar_invitacion()`, `cancelar_invitacion()`, `ver_invitacion()`, `revisar_invitacion()`, `aceptar_invitacion()`, `puede_recuperar()`, `cupo_empresa()`; el cupo lo controla un trigger en `miembros`). Servidor: `supabase/functions/` (`invitar`, `aceptar`, `recuperar`, mails por Resend). App: `atrium/empresas.py`, `equipo_ui.py` (👥 Equipo), `cuenta_ui.py` (links y «¿Olvidaste tu contraseña?»). Tests: `tests/sql/test_mt1b.sql`, `supabase/functions/tests/`, `tests/e2e/test_invitaciones_flows.py`, LIVE-36 y 37 |
 | MT-1c · Panel de usuarios | Pendiente | — |
 | MT-1d · Panel de empresas | Pendiente | — |
 
-Mientras falten MT-1b a 1d, los usuarios y las empresas se cargan por SQL (README).
+Mientras falten MT-1c y 1d, las empresas se dan de alta y se desactivan usuarios por
+SQL (README); la gente nueva ya entra por invitación.
+
+### Cómo funciona MT-1b
+
+- **Invitar** (👥 Equipo): la app llama a la función `invitar` con el login de
+  quien invita; esa función llama a `crear_invitacion()` **con ese mismo login**,
+  así quién puede invitar, el cupo y «una empresa por usuario» los decide la
+  base. Si todo está bien, manda el mail por Resend con un link propio
+  (`?invitacion=…`) que vence a los 7 días. En la base queda solo el hash del token.
+- **Aceptar**: el link abre «Elegí tu contraseña». La función `aceptar` revisa el
+  link en la base y lo **reserva** 5 minutos (en ese tiempo no se puede cancelar ni
+  reenviar), y **recién entonces** crea la cuenta (MT-CA-8); después
+  `aceptar_invitacion()` vuelve a controlar todo bajo bloqueo y suma al usuario.
+- **Olvidé mi contraseña**: la función `recuperar` responde siempre lo mismo; si
+  el mail es de un usuario activo (y no pidió más de 3 en la última hora), le
+  manda el link de recuperación de Supabase (1 hora, un solo uso).
+- **Límite de mails**: 90 por día entre invitaciones y recuperaciones (Resend
+  gratis manda 100), contados de a uno por vez para que dos pedidos simultáneos
+  no lo pasen.
 
 ## Decisiones
 
@@ -209,3 +228,6 @@ Mientras falten MT-1b a 1d, los usuarios y las empresas se cargan por SQL (READM
 | D10 | ¿Rol de solo lectura (clientes, inversores)? | Más adelante (#29); ahora solo Usuario y Administrador | ✅ Más adelante (6/12/2026) |
 | D11 | ¿El administrador ve qué hizo cada usuario (actividad)? | Por ahora solo último ingreso; un registro de actividad más adelante | ✅ Solo último ingreso (6/12/2026) |
 | D12 | ¿Las empresas se dan de alta solas (registro abierto con prueba gratis)? | No por ahora: solo el super administrador. El autoregistro va con el cobro de suscripciones | ✅ No por ahora (6/12/2026) |
+| D13 | ¿Dónde se invita hasta que esté el panel de usuarios (MT-1c)? | Una pantalla 👥 Equipo simple: invitar y seguir las invitaciones | ✅ 👥 Equipo simple ya en MT-1b (6/12/2026) |
+| D14 | ¿Largo mínimo de la contraseña? | 10 caracteres | ✅ 8 caracteres (6/12/2026) |
+| D15 | ¿Dónde se verifica el dominio de los mails? | En el DNS de atriumstudio.com.ar | ✅ DonWeb / Ferozo (6/12/2026) |

@@ -103,6 +103,22 @@ class _Query:
         return SimpleNamespace(data=copy.deepcopy(matched[self.offset : fin]))
 
 
+class FakeFunctions:
+    """The server functions (supabase/functions): ``handlers[name](body)`` answers.
+
+    A handler raises ``FunctionsHttpError`` to answer {"error": ...} like the real ones.
+    """
+
+    def __init__(self):
+        self.handlers: dict = {}
+        self.calls: list[tuple[str, dict]] = []
+
+    def invoke(self, name, invoke_options=None):
+        body = (invoke_options or {}).get("body") or {}
+        self.calls.append((name, body))
+        return self.handlers[name](body)
+
+
 class FakeSupabase:
     def __init__(self):
         self.tables: dict[str, list[dict]] = {}
@@ -122,9 +138,14 @@ class FakeSupabase:
         }
         self.tables["empresas"] = [{"id": 1, "nombre": "Atrium Studio", "suspendida": False}]
         next(self.ids["empresas"])  # id 1 is taken
+        # MT-1b: cupo of the signed-in user's empresa and its active users.
+        self.cupo, self.activos = 5, 1
+        self.functions = FakeFunctions()
+        self.rpc_calls: list[tuple[str, dict]] = []
         self.rpcs = {
             "mi_membresia": lambda _p: [dict(self.membresia)] if self.membresia else [],
             "ver_empresa": self._ver_empresa,
+            "cupo_empresa": lambda _p: [{"cupo": self.cupo, "activos": self.activos}],
         }
 
     def _ver_empresa(self, params):
@@ -144,6 +165,7 @@ class FakeSupabase:
             def execute(self):
                 if db.fail:
                     raise RuntimeError(db.fail)
+                db.rpc_calls.append((name, dict(params or {})))
                 return SimpleNamespace(data=db.rpcs[name](params or {}))
 
         return _Rpc()

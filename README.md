@@ -87,14 +87,31 @@ streamlit run app.py
    `bitacora` + RLS). Se puede volver a correr sin problema.
 2. Multiempresa (MT-01): cada usuario ve solo los datos de su empresa. Al correr
    el esquema por primera vez, los datos y usuarios que ya existían quedan en la
-   empresa «Atrium Studio». Hasta que estén las invitaciones (MT-1b), un usuario
-   nuevo se crea en Authentication → Users y se suma a su empresa por SQL:
+   empresa «Atrium Studio». La gente nueva entra por invitación (👥 Equipo, MT-1b);
+   también se puede sumar a mano: crearla en Authentication → Users y
    `insert into public.miembros (user_id, empresa_id, rol) values ('<id>', <empresa>, 'usuario');`
-   El super administrador también se carga solo por SQL, una vez que es miembro
+   El super administrador se carga solo por SQL, una vez que es miembro
    de su empresa (queda automáticamente como administrador de ella):
    `insert into public.super_admins (user_id) select id from auth.users where email = '<mail>';`
 3. Authentication → Sign In / Providers → desactivar **Allow new users to sign
-   up**: solo se entra con una cuenta sumada a una empresa.
+   up**: solo se entra con una cuenta sumada a una empresa. En la misma pantalla,
+   **Minimum password length** en 8 (la regla de la app).
+4. Invitaciones y «Olvidé mi contraseña» (MT-1b): las mandan tres funciones del
+   servidor (`supabase/functions/`: `invitar`, `aceptar`, `recuperar`) por
+   [Resend](https://resend.com) desde `invitaciones@atriumstudio.com.ar`.
+   - Resend → Domains → agregar `atriumstudio.com.ar` y cargar en el DNS
+     (DonWeb → Dominios → Zona DNS) los registros que muestra (MX y TXT de
+     `send`, TXT de `resend._domainkey`). Cuando Resend lo marca **Verified**,
+     se puede mandar a cualquier mail.
+   - Resend → API Keys → crear una con permiso **Sending access**, y cargarla en
+     Supabase → Edge Functions → Secrets como `RESEND_API_KEY` (nunca en el
+     código ni en el chat). Opcionales: `APP_URL` (por defecto
+     `https://atrium-agent.streamlit.app`) y `MAIL_FROM`.
+   - Desplegar las funciones con **Verify JWT desactivado** (cada una verifica
+     lo suyo; `invitar` exige el login de quien invita):
+     `supabase functions deploy invitar aceptar recuperar --no-verify-jwt`.
+   - Sin `RESEND_API_KEY`, la app dice que los mails no están configurados y no
+     crea ninguna invitación.
 
 Para sumar normativa de otro municipio: agregar el PDF a `docs/`, correr
 `python ingest.py` y mapear el municipio en `NORMATIVA_POR_MUNICIPIO`

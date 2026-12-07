@@ -39,6 +39,16 @@ jobs:
           # Reporte legible en el «Summary» de la corrida y como archivo HTML.
           TEST_REPORT_TITLE: "Tests del PR: unitarios y E2E simulado"
           TEST_REPORT_DIR: reporte
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Funciones del servidor (supabase/functions)
+        working-directory: supabase/functions
+        run: |
+          deno fmt --check
+          deno lint
+          deno check */index.ts
+          deno test tests
       - name: Guardar el reporte HTML
         if: always()
         uses: actions/upload-artifact@v4

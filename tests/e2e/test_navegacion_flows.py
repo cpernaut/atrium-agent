@@ -41,9 +41,11 @@ def _menu(at) -> list[str]:
 
 def test_ux_03_ca_1_menu_izquierdo(e2e):
     """UX-03-CA-1: el menú de la izquierda tiene el selector de obra activa y las
-    pantallas Obra activa, Obras, Nueva obra, Rubros y Proveedores."""
+    pantallas Obra activa, Obras, Nueva obra, Rubros y Proveedores (un administrador
+    ve además 👥 Equipo, MT-1b)."""
 
     _seed(e2e.db)
+    e2e.db.membresia["rol"] = "usuario"
     at = e2e.login()
 
     assert not at.exception

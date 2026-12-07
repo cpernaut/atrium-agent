@@ -27,7 +27,10 @@ Convención: el código (funciones, módulos, docstrings) está en inglés, pero
 | **Super administrador** | Quien administra la plataforma: da de alta empresas y fija su cupo. Ve los datos de cualquier empresa en modo lectura («Ver empresa»). | `super_admins` · `es_super_admin()` · `ver_empresa()` |
 | **Cupo de usuarios** | Cuántos usuarios activos puede tener una empresa, administradores incluidos. Las invitaciones pendientes no ocupan lugar. | `empresas.cupo` |
 | **Modo lectura** | Lo que ve el super administrador cuando mira otra empresa: puede leer todo, pero no cargar ni editar. | `empresa_visible()` · `puede_escribir()` |
-| **Equipo** | Los usuarios de una misma empresa: ven y editan todas las obras de su empresa. | rol `authenticated` + RLS por empresa |
+| **Equipo** | Los usuarios de una misma empresa: ven y editan todas las obras de su empresa. La pantalla 👥 Equipo (solo administradores) es donde se invita. | rol `authenticated` + RLS por empresa · `equipo_ui.py` |
+| **Invitación** | El mail con un link para sumarse a una empresa eligiendo una contraseña. Vence a los 7 días; se puede reenviar (link nuevo) o cancelar. La cuenta recién se crea al aceptarla. Estados: pendiente, vencida, aceptada, cancelada. | `invitaciones` · `crear_invitacion()` · función `invitar` |
+| **Usuario activo** | Un miembro que puede entrar. Es lo único que ocupa lugar en el cupo. | `miembros.activo` |
+| **Link de recuperación** | El mail de «¿Olvidaste tu contraseña?»: deja elegir una contraseña nueva, vale 1 hora y sirve una vez. Solo sale para usuarios activos. | función `recuperar` · `?recuperar=` |
 
 ## Presupuesto y gastos (F-03)
 
