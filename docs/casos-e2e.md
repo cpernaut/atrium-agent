@@ -265,7 +265,7 @@ aunque ninguna regla suelta lo cubra.
 | ID | Área | Caso | Resultado esperado |
 |---|---|---|---|
 | REG-01 | Recorrido | A carga una obra con nota de bitácora, ítem por m² (10 × 1.500), proveedor, gasto de 4.000 y calificación; B, de la misma empresa, la abre y suma otro gasto | B ve todo; la nota está firmada por A; el resumen da 4.000 gastado y luego 5.000; las compras del proveedor y su promedio coinciden |
-| REG-02 | Multiempresa | Un usuario de otra empresa busca y lee esa obra en cada tabla, e intenta agregarle notas, ítems, gastos y calificaciones o cambiarla | No ve nada (ni rubros, miembros ni empresas ajenas); todo intento se rechaza o no cambia nada |
+| REG-02 | Multiempresa | Un usuario de otra empresa busca y lee esa obra en cada tabla, e intenta agregarle notas, ítems, gastos y calificaciones (los mismos datos que un socio sí puede cargar) o cambiarla | No ve nada (ni rubros, miembros ni empresas ajenas); todo intento se rechaza y la obra queda igual |
 | REG-03 | Seguridad | Sin login, leer cada tabla de la app y crear obras o notas | No devuelve nada; se rechaza |
 | REG-04 | Agente | A le pregunta algo al agente | Queda en su historial; ni su socio ni otra empresa lo ven |
 

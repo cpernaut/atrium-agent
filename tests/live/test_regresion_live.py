@@ -143,41 +143,44 @@ def test_reg_02_otra_empresa_no_ve_ni_toca_nada(users, obra_completa):
     assert [e["id"] for e in c.table("empresas").select("id").execute().data] == [users.otra]
     assert obras.find_obras(c, obra_completa["obra"]["nombre"]) == []
 
-    intentos = (
-        lambda: c.table("bitacora").insert({"obra_id": ids["obras"], "nota": "x"}).execute(),
-        lambda: (
-            c.table("presupuesto_items")
-            .insert(
-                {
-                    "obra_id": ids["obras"],
-                    "rubro_id": obra_completa["item"]["rubro_id"],
-                    "monto": 1,
-                    "moneda": "ARS",
-                }
-            )
-            .execute()
+    # Each payload is valid: B (same empresa) can insert it; for C it can only fail
+    # because of the isolation.
+    hoy = finanzas.hoy().isoformat()
+    altas = (
+        ("bitacora", {"obra_id": ids["obras"], "nota": f"{PREFIX} nota"}),
+        (
+            "presupuesto_items",
+            {
+                "obra_id": ids["obras"],
+                "rubro_id": obra_completa["item"]["rubro_id"],
+                "monto": 1,
+                "moneda": "ARS",
+            },
         ),
-        lambda: (
-            c.table("gastos")
-            .insert(
-                {
-                    "presupuesto_item_id": ids["presupuesto_items"],
-                    "descripcion": "x",
-                    "monto": 1,
-                    "moneda": "ARS",
-                }
-            )
-            .execute()
+        (
+            "gastos",
+            {
+                "presupuesto_item_id": ids["presupuesto_items"],
+                "fecha": hoy,
+                "descripcion": f"{PREFIX} gasto",
+                "monto": 1,
+                "moneda": "ARS",
+            },
         ),
-        lambda: (
-            c.table("proveedor_calificaciones")
-            .insert({"proveedor_id": ids["proveedores"], "estrellas": 1})
-            .execute()
-        ),
+        ("proveedor_calificaciones", {"proveedor_id": ids["proveedores"], "estrellas": 1}),
     )
-    for intento in intentos:
+    for tabla, fila in altas:
+        assert users.b.client.table(tabla).insert(fila).execute().data, tabla
+    a = users.a.client
+    antes = (
+        len(obras.list_bitacora(a, ids["obras"])),
+        len(finanzas.list_presupuesto(a, ids["obras"])),
+        finanzas.resumen(a, ids["obras"], "ARS").gastado,
+        len(proveedores.list_calificaciones(a, ids["proveedores"])),
+    )
+    for tabla, fila in altas:
         with pytest.raises(APIError):
-            intento()
+            c.table(tabla).insert(fila).execute()
     for tabla, cambio in (
         ("obras", {"nombre": "Tomada"}),
         ("gastos", {"descripcion": "Tomado"}),
@@ -186,10 +189,14 @@ def test_reg_02_otra_empresa_no_ve_ni_toca_nada(users, obra_completa):
         filas = c.table(tabla).update(cambio).eq("id", ids[tabla]).execute().data
         assert filas == [], tabla
 
-    a = users.a.client
     assert obras.get_obra(a, ids["obras"])["nombre"] == obra_completa["obra"]["nombre"]
-    assert len(obras.list_bitacora(a, ids["obras"])) == 1
-    assert finanzas.resumen(a, ids["obras"], "ARS").gastado == Decimal(4000)
+    despues = (
+        len(obras.list_bitacora(a, ids["obras"])),
+        len(finanzas.list_presupuesto(a, ids["obras"])),
+        finanzas.resumen(a, ids["obras"], "ARS").gastado,
+        len(proveedores.list_calificaciones(a, ids["proveedores"])),
+    )
+    assert despues == antes
 
 
 def test_reg_03_sin_login_no_hay_nada(users, obra_completa):
