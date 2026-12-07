@@ -92,7 +92,8 @@ X MB de Y MB». Los archivados siguen ocupando espacio (no se borra nada).
 - **R1. Formatos permitidos:** JPG, PNG, WEBP, HEIC (fotos), PDF, DOC, DOCX, XLS,
   XLSX, CSV, DWG y DXF. Se valida la extensión **y** el contenido real del
   archivo (sus primeros bytes), antes de subir. No se aceptan SVG, HTML,
-  ejecutables ni Office con macros (DOCM, XLSM).
+  ejecutables ni Office con macros (DOCM, XLSM, ni DOC, XLS, DOCX o XLSX que
+  traigan un proyecto VBA adentro).
 - **R2. Tamaño:** hasta 50 MB por archivo (D1); se rechaza antes de subir, con
   un mensaje claro.
 - **R3. Fotos:** se reducen a 1600 px del lado largo, JPEG al 80 % (D2), y se les

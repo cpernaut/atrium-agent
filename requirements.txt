@@ -19,6 +19,7 @@ python-dotenv==1.2.3
 # pillow-heif 1.8 is the newest that works with it (HEIC from the iPhone, D12).
 pillow==12.3.0
 pillow-heif==1.8.0
+olefile==0.47
 
 # Streamlit Community Cloud ships a system sqlite3 older than chromadb's
 # minimum (>= 3.35). Linux-only: there are no macOS wheels, and local dev

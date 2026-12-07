@@ -151,7 +151,8 @@ escapado y errores de Resend).
 | — | «Subir» sin elegir archivos | Explica qué falta |
 
 Los rechazos de contenido (SVG, DOCM, macros, más de 50 MB, contenido que no
-coincide con la extensión) y la conversión de fotos (HEIC real, orientación,
+coincide con la extensión; DOC y XLS reales con y sin macros, en
+`tests/archivos_reales/`) y la conversión de fotos (HEIC real, orientación,
 transparencia, sin EXIF) se prueban además archivo por archivo en
 `tests/test_archivos.py`.
 

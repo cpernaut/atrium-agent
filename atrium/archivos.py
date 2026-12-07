@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
 
+import olefile
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from atrium import sanidad
@@ -124,7 +125,7 @@ def _contenido_coincide(ext: str, datos: bytes) -> bool:
     if ext == "pdf":
         return datos[:1024].lstrip().startswith(b"%PDF-")
     if ext in ("doc", "xls"):
-        return cabeza.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")  # Office 97-2003
+        return _ole_sin_macros(ext, datos)
     if ext in ("docx", "xlsx"):
         return _office_sin_macros(ext, datos)
     if ext == "dwg":
@@ -137,6 +138,27 @@ def _contenido_coincide(ext: str, datos: bytes) -> bool:
     if ext == "csv":
         return b"\x00" not in datos[:65536]
     return False
+
+
+# Where Office 97-2003 keeps a VBA project inside the OLE container (Word: «Macros»,
+# Excel: «_VBA_PROJECT_CUR»; both hold «VBA» and «_VBA_PROJECT»).
+_STORAGES_VBA = {"macros", "_vba_project_cur", "_vba_project", "vba"}
+_STREAM_PRINCIPAL = {"doc": {"worddocument"}, "xls": {"workbook", "book"}}
+
+
+def _ole_sin_macros(ext: str, datos: bytes) -> bool:
+    """A real .doc/.xls (an OLE container with its main stream) and without macros (R1)."""
+
+    if not datos.startswith(olefile.MAGIC):
+        return False
+    try:
+        with olefile.OleFileIO(io.BytesIO(datos)) as ole:
+            rutas = ole.listdir(streams=True, storages=True)
+    except Exception:  # noqa: BLE001 — any parsing error means a broken or fake file
+        return False
+    nombres = {parte.lower() for ruta in rutas for parte in ruta}
+    raices = {ruta[0].lower() for ruta in rutas}
+    return not nombres & _STORAGES_VBA and bool(raices & _STREAM_PRINCIPAL[ext])
 
 
 def _office_sin_macros(ext: str, datos: bytes) -> bool:

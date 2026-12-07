@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import zipfile
 from datetime import date
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -39,6 +40,13 @@ def office(ext, macros=False):
         if macros:
             z.writestr(("word/" if ext == "docx" else "xl/") + "vbaProject.bin", b"\x00")
     return salida.getvalue()
+
+
+REALES = Path(__file__).parent / "archivos_reales"  # see its README.md
+
+
+def real(nombre):
+    return (REALES / nombre).read_bytes()
 
 
 PDF = b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF"
@@ -103,7 +111,8 @@ def test_heic_del_iphone_se_convierte_a_jpeg():
         ("corte.dxf", b"  0\nSECTION\n  2\nHEADER\n", "dxf"),
         ("contrato.docx", office("docx"), "docx"),
         ("cotizacion.xlsx", office("xlsx"), "xlsx"),
-        ("viejo.doc", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 50, "doc"),
+        ("memoria.doc", real("memoria.doc"), "doc"),
+        ("planilla.xls", real("planilla.xls"), "xls"),
         ("costos.csv", b"rubro;monto\nPlatea;1500\n", "csv"),
     ],
 )
@@ -126,6 +135,10 @@ def test_documentos_aceptados_tal_cual(nombre, datos, extension):
         ("falsa.jpg", PDF, "no es un .jpg de verdad"),
         ("con_macros.xlsx", office("xlsx", macros=True), "no es un .xlsx de verdad"),
         ("roto.docx", b"PK\x03\x04 no es un zip", "no es un .docx de verdad"),
+        ("con_macros.doc", real("memoria-macros.doc"), "no es un .doc de verdad"),
+        ("con_macros.xls", real("planilla-macros.xls"), "no es un .xls de verdad"),
+        ("solo_firma.doc", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 50, "no es un .doc"),
+        ("planilla.doc", real("planilla.xls"), "no es un .doc de verdad"),
         ("vacio.pdf", b"", "está vacío"),
     ],
 )
