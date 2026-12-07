@@ -99,14 +99,17 @@ streamlit run app.py
 4. Invitaciones y «Olvidé mi contraseña» (MT-1b): las mandan tres funciones del
    servidor (`supabase/functions/`: `invitar`, `aceptar`, `recuperar`) por
    [Resend](https://resend.com) desde `invitaciones@atriumstudio.com.ar`.
-   - Resend → Domains → agregar `atriumstudio.com.ar` y cargar en el DNS
-     (DonWeb → Dominios → Zona DNS) los registros que muestra (MX y TXT de
-     `send`, TXT de `resend._domainkey`). Cuando Resend lo marca **Verified**,
-     se puede mandar a cualquier mail.
+   - Resend → Domains → agregar `atriumstudio.com.ar` y cargar los registros
+     que muestra (`send`, `rsend`, `resend._domainkey`) en el DNS del dominio,
+     que está en **Cloudflare** (DNS → Records, siempre en «DNS only»; Resend
+     puede cargarlos solo). Cuando Resend lo marca **Verified**, se puede
+     mandar a cualquier mail. `invitaciones@` no necesita casilla: las
+     respuestas van a `info@atriumstudio.com.ar`.
    - Resend → API Keys → crear una con permiso **Sending access**, y cargarla en
      Supabase → Edge Functions → Secrets como `RESEND_API_KEY` (nunca en el
      código ni en el chat). Opcionales: `APP_URL` (por defecto
-     `https://atrium-agent.streamlit.app`) y `MAIL_FROM`.
+     `https://atrium-agent.streamlit.app`), `MAIL_FROM` y `MAIL_REPLY_TO`
+     (a dónde van las respuestas; por defecto `info@atriumstudio.com.ar`).
    - Desplegar las funciones con **Verify JWT desactivado** (cada una verifica
      lo suyo; `invitar` exige el login de quien invita):
      `supabase functions deploy invitar aceptar recuperar --no-verify-jwt`.

@@ -230,4 +230,4 @@ SQL (README); la gente nueva ya entra por invitación.
 | D12 | ¿Las empresas se dan de alta solas (registro abierto con prueba gratis)? | No por ahora: solo el super administrador. El autoregistro va con el cobro de suscripciones | ✅ No por ahora (6/12/2026) |
 | D13 | ¿Dónde se invita hasta que esté el panel de usuarios (MT-1c)? | Una pantalla 👥 Equipo simple: invitar y seguir las invitaciones | ✅ 👥 Equipo simple ya en MT-1b (6/12/2026) |
 | D14 | ¿Largo mínimo de la contraseña? | 10 caracteres | ✅ 8 caracteres (6/12/2026) |
-| D15 | ¿Dónde se verifica el dominio de los mails? | En el DNS de atriumstudio.com.ar | ✅ DonWeb / Ferozo (6/12/2026) |
+| D15 | ¿Dónde se verifica el dominio de los mails? | En el DNS de atriumstudio.com.ar | ✅ En Cloudflare, adonde pasa el DNS del dominio (antes en DonWeb / Ferozo). `invitaciones@` no tiene casilla: las respuestas van a `info@atriumstudio.com.ar` (7/12/2026) |
